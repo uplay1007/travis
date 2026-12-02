@@ -21,6 +21,7 @@ export async function openFilePicker(accept: readonly string[]): Promise<FileSys
 
 interface SavePickerOptions {
   suggestedName: string
+  excludeAcceptAllOption: boolean
   types: { description: string; accept: Record<string, string[]> }[]
 }
 
@@ -29,6 +30,7 @@ export async function pickSaveFile(
   extension: string,
   mimeType: string,
   description: string,
+  suggestedName = `schema.${extension}`,
 ): Promise<FileSystemFileHandle | null | undefined> {
   const pickerWindow = window as Window & {
     showSaveFilePicker?: (options: SavePickerOptions) => Promise<FileSystemFileHandle>
@@ -37,7 +39,8 @@ export async function pickSaveFile(
 
   try {
     return await pickerWindow.showSaveFilePicker({
-      suggestedName: `schema.${extension}`,
+      suggestedName,
+      excludeAcceptAllOption: true,
       types: [{ description, accept: { [mimeType]: [`.${extension}`] } }],
     })
   } catch (error) {
