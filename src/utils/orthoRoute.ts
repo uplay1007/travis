@@ -36,7 +36,7 @@ function dirIndex(d: Pt): number {
 
 // axis-aligned segment vs rect. Boundary-touching is allowed on purpose: a
 // route is meant to be able to run exactly along an inflated border.
-function segHitsRect(a: Pt, b: Pt, r: Rect): boolean {
+export function segHitsRect(a: Pt, b: Pt, r: Rect): boolean {
   const rx2 = r.x + r.width
   const ry2 = r.y + r.height
   if (a.y === b.y) {
