@@ -1,5 +1,6 @@
 import type { Schema, Table, Column, Layout } from '../types/schema'
 import { isForeignKeyTarget } from './foreignKeys'
+import { TABLE_TYPES } from './tableTypes'
 
 export const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/
 
@@ -84,7 +85,7 @@ export interface DSLResult {
 const ALL_TABLES_LAYOUT = 'All tables'
 
 // ── Schema → DSL text ──────────────────────────────────────────────────────
-// Tables hold only attributes; foreign keys live in a separate Relations block.
+// Table settings and columns share a block. Foreign keys live in Relations.
 // Layout blocks hold per-table pixel positions — one implicit "All tables"
 // block for the master view, then one per named layout.
 export function schemaToDSL(schema: Schema, masterPositions: Record<string, { x: number; y: number }> = {}): string {
@@ -97,7 +98,12 @@ export function schemaToDSL(schema: Schema, masterPositions: Record<string, { x:
       if (c.comment) parts.push('comment', JSON.stringify(c.comment))
       return '  ' + parts.join(' ')
     })
-    return `Table ${t.name} {\n${cols.join('\n')}\n}`
+    const settings = [
+      `  type: ${t.type ?? 'none'}`,
+      `  color: ${t.color ?? 'auto'}`,
+      `  tags: ${JSON.stringify(t.tags ?? [])}`,
+    ]
+    return [`Table ${t.name} {`, ...settings, ...(cols.length ? ['', ...cols] : []), '}'].join('\n')
   })
 
   const rels: string[] = []
@@ -133,11 +139,49 @@ export function schemaToDSL(schema: Schema, masterPositions: Record<string, { x:
 
 // ── DSL text → Schema + diagnostics ────────────────────────────────────────
 const REL_RE = /^([A-Za-z_]\w*)\.([A-Za-z_]\w*)\s*>\s*([A-Za-z_]\w*)\.([A-Za-z_]\w*)$/
+const TABLE_SETTING_RE = /^(type|color|tags)\s*:\s*(.*)$/i
+
+function applyTableSetting(table: Table, key: string, value: string): string | undefined {
+  if (key === 'type') {
+    if (value === 'none') {
+      delete table.type
+      return
+    }
+    const type = TABLE_TYPES.find(type => type.value === value)
+    if (!type) return `Unknown table type "${value}" — expected none or ${TABLE_TYPES.map(type => type.value).join(', ')}`
+    table.type = type.value
+    return
+  }
+  if (key === 'color') {
+    if (value === 'auto') {
+      delete table.color
+      return
+    }
+    // Keep an existing imported color round-trippable. New overrides use the
+    // six-digit format required by the canvas when it adds an alpha channel.
+    if (value !== table.color && !/^#[0-9a-f]{6}$/i.test(value)) {
+      return 'Invalid table color — expected "auto" or a color such as #6366f1'
+    }
+    table.color = value
+    return
+  }
+
+  let tags: unknown
+  try {
+    tags = JSON.parse(value)
+  } catch {
+    return 'Invalid tags — expected a list of quoted tags such as ["inventory", "purchases"]'
+  }
+  if (!Array.isArray(tags) || !tags.every(tag => typeof tag === 'string' && tag.trim())) {
+    return 'Tags must be a list of non-empty strings'
+  }
+  if (new Set(tags).size !== tags.length) return 'Duplicate tag in table settings'
+  table.tags = tags
+}
 
 export function dslToSchema(text: string, prevSchema?: Schema): DSLResult {
-  // The DSL only spells out a table's columns, so everything else a table
-  // carries (tags, architectural type, manual color) is preserved by name
-  // from the pre-edit schema instead of being dropped on every keystroke.
+  // Older drafts can omit table settings. Explicit values override metadata
+  // from the pre-edit schema, including the defaults that clear a value.
   const prevMeta = new Map(prevSchema?.tables.map(t => [t.name, t]) ?? [])
   const prevLayouts = new Map(prevSchema?.layouts?.map(l => [l.name, l]) ?? [])
   const diagnostics: DSLDiagnostic[] = []
@@ -156,12 +200,18 @@ export function dslToSchema(text: string, prevSchema?: Schema): DSLResult {
   let blockStart = 0
   let cur: Table | null = null
   let curCols: Set<string> | null = null
+  const tableSettings = new Set<string>()
+  let separatorLines = 0
   let curLayoutLines: { line: number; text: string }[] | null = null
 
   for (let i = 0; i < lines.length; i++) {
     const lineNo = i + 1
     const line = lines[i].trim()
-    if (!line || line.startsWith('//') || line.startsWith('--')) continue
+    if (!line) {
+      if (mode === 'table' && tableSettings.size && !curCols?.size) separatorLines++
+      continue
+    }
+    if (line.startsWith('//') || line.startsWith('--')) continue
 
     if (mode === 'none') {
       blockStart = lineNo
@@ -187,6 +237,8 @@ export function dslToSchema(text: string, prevSchema?: Schema): DSLResult {
         if (prev?.color) cur.color = prev.color
         tables.push(cur); byName.set(name, cur)
         curCols = new Set()
+        tableSettings.clear()
+        separatorLines = 0
         mode = 'table'
         continue
       }
@@ -194,8 +246,30 @@ export function dslToSchema(text: string, prevSchema?: Schema): DSLResult {
       continue
     }
 
-    if (mode === 'table') {
+    if (mode === 'table' && cur && curCols) {
       if (line === '}') { mode = 'none'; cur = null; curCols = null; continue }
+      const setting = TABLE_SETTING_RE.exec(line)
+      if (setting) {
+        const key = setting[1].toLowerCase()
+        let value = setting[2]
+        if (key === 'tags' && value.startsWith('[')) {
+          while (!value.endsWith(']') && /^\s*(?:"|\]|,|$)/.test(lines[i + 1] ?? '}')) {
+            value += '\n' + lines[++i].trim()
+          }
+        }
+        const error = curCols.size
+          ? 'Put table settings before the columns'
+          : tableSettings.has(key)
+            ? `Duplicate table setting "${key}"`
+            : applyTableSetting(cur, key, value)
+        if (error) diagnostics.push({ line: lineNo, message: error })
+        tableSettings.add(key)
+        separatorLines = 0
+        continue
+      }
+      if (!curCols.size && tableSettings.size && separatorLines !== 1) {
+        diagnostics.push({ line: lineNo, message: 'Leave exactly one blank line between table settings and columns' })
+      }
       const [, colName, rawDefinition = ''] = /^(\S+)(?:\s+(.+))?$/.exec(line)!
       const suffix = /\s+comment\s+("(?:[^"\\]|\\.)*")$/i.exec(rawDefinition)
       const definition = suffix ? rawDefinition.slice(0, suffix.index) : rawDefinition
@@ -216,18 +290,16 @@ export function dslToSchema(text: string, prevSchema?: Schema): DSLResult {
         const typeError = columnTypeError(colType)
         if (typeError) diagnostics.push({ line: lineNo, message: `${typeError} for column "${colName}"` })
       }
-      if (cur && curCols) {
-        if (curCols.has(colName)) diagnostics.push({ line: lineNo, message: `Duplicate column "${colName}" in "${cur.name}"` })
-        curCols.add(colName)
-        const col: Column = { name: colName, type: colType ?? 'varchar' }
-        if (comment) col.comment = comment
-        for (const f of modifiers?.[0].trim().split(/\s+/) ?? []) {
-          if (f === 'pk') col.primaryKey = true
-          else if (f === 'unique') col.unique = true
-          else if (f === 'null') col.nullable = true
-        }
-        cur.columns.push(col)
+      if (curCols.has(colName)) diagnostics.push({ line: lineNo, message: `Duplicate column "${colName}" in "${cur.name}"` })
+      curCols.add(colName)
+      const col: Column = { name: colName, type: colType ?? 'varchar' }
+      if (comment) col.comment = comment
+      for (const f of modifiers?.[0].trim().split(/\s+/) ?? []) {
+        if (f === 'pk') col.primaryKey = true
+        else if (f === 'unique') col.unique = true
+        else if (f === 'null') col.nullable = true
       }
+      cur.columns.push(col)
       continue
     }
 
