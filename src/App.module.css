@@ -1010,3 +1010,12 @@
 .reactFlowControls :global(.react-flow__controls-button):hover svg {
   fill: #0f1117 !important;
 }
+
+.organizeButtons { display: flex; align-items: stretch; }
+.organizeToggle {
+  border-left: 1px solid rgba(var(--overlay-rgb), 0.12);
+  padding: 0 9px;
+  color: var(--text-muted);
+}
+.organizeToggle:hover { color: var(--text-on-surface); }
+.centerList { max-height: min(320px, 55vh); overflow-y: auto; }
