@@ -33,7 +33,7 @@ import { ThemeCtx } from './contexts/theme'
 import { OrthoEdge, type OrthoEdgeData } from './components/canvas/OrthoEdge'
 import { planRoutes, SIDE_GAP_CLEARANCE, type RoutingPlan } from './utils/edgeRouting'
 import type { Rect as TableRect } from './utils/orthoRoute'
-import { computeELKLayout } from './services/layoutService'
+import { computeELKLayout, organizeTables, type OrganizeMode } from './services/layoutService'
 import { resolveOverlaps, type Rect } from './utils/separateNodes'
 import { TableEditor } from './components/editor/TableEditor'
 import { Sidebar } from './components/shell/Sidebar'
@@ -412,6 +412,8 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
   const typesBtnRef = useRef<HTMLDivElement>(null)
   const [viewModeOpen, setViewModeOpen] = useState(false)
   const viewModeBtnRef = useRef<HTMLDivElement>(null)
+  const [organizeMenu, setOrganizeMenu] = useState<'modes' | 'center' | null>(null)
+  const organizeRef = useRef<HTMLDivElement>(null)
   const [groupsOpen, setGroupsOpen] = useState(false)
   const [activeLayoutId, setActiveLayoutId] = useState<string | null>(session?.activeLayoutId ?? null)
   // mirror of activeLayoutId for use inside save callbacks without dep churn
@@ -598,6 +600,14 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
     return nodes.map(n => ({ ...n, hidden: !scopedVisibleNames.has(n.id) || hiddenNames.has(n.id) }))
   }, [nodes, scopedVisibleNames, hiddenNames, activeLayout, layoutPositions])
 
+  const visibleTables = useMemo(() => schema?.tables.filter(t =>
+    (!scopedVisibleNames || scopedVisibleNames.has(t.name)) && !hiddenNames.has(t.name)
+  ) ?? [], [schema, scopedVisibleNames, hiddenNames])
+  const layoutScope = useMemo(() => ({ visibleTables, activeLayoutId, viewMode }), [visibleTables, activeLayoutId, viewMode])
+  const currentLayoutScope = useRef(layoutScope)
+  currentLayoutScope.current = layoutScope
+  const layoutRequest = useRef(0)
+
   const lastPlan = useRef<RoutingPlan>()
   const routing = useMemo(() => {
     let visibleEdges = edges
@@ -715,6 +725,7 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
     })
   }, [viewKey])
 
+  useCloseOnOutsideClick(!!organizeMenu, organizeRef, useCallback(() => setOrganizeMenu(null), []))
   useCloseOnOutsideClick(groupsOpen, groupsBtnRef, useCallback(() => setGroupsOpen(false), []))
   useCloseOnOutsideClick(layoutsOpen, layoutsBtnRef, useCallback(() => setLayoutsOpen(false), []))
   useCloseOnOutsideClick(typesOpen, typesBtnRef, useCallback(() => setTypesOpen(false), []))
@@ -779,24 +790,20 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
       return
     }
 
-    const visibleNames = new Set(schema.tables.filter(t => t.tags?.some(tag => baseTagFilter.has(tag))).map(t => t.name))
-    if (visibleNames.size === 0) return
-
-    const heights: Record<string, number> = {}
-    if (viewMode !== 'collapsed') {
-      nodesRef.current.forEach(n => {
-        heights[n.id] = sizeOf(n.id).height
-      })
-    }
-
-    computeELKLayout(schema, heights, visibleNames).then(({ positions }) => {
-      if (validation !== dslStatusRef.current || schema !== schemaRef.current) return
+    const tables = currentLayoutScope.current.visibleTables
+    if (!tables.length) return
+    const sizes = new Map(tables.map(t => [t.name, sizeOf(t.name)]))
+    let cancelled = false
+    const request = ++layoutRequest.current
+    organizeTables(tables, sizes, 'dependencies').then(positions => {
+      if (cancelled || request !== layoutRequest.current || validation !== dslStatusRef.current || schema !== schemaRef.current) return
       const pending = pendingTableNames(pendingDeletionsRef.current, null)
       setNodes(prev => prev.map(n =>
         positions[n.id] && !pending.has(n.id) ? { ...n, position: positions[n.id] } : n
       ))
       if (tagChanged) setTimeout(() => rfInstanceRef.current?.fitView({ padding: 0.2, duration: 400 }), 50)
     })
+    return () => { cancelled = true }
   }, [baseTagKey, baseTagFilter, schema, setNodes, viewMode, activeLayoutId])
 
   const clearHighlight = useCallback(() => {
@@ -885,24 +892,17 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
     setHover: setEdgeHover,
   }), [edgeHover])
 
-  const handleLayout = useCallback(async () => {
+  const handleLayout = useCallback(async (mode: OrganizeMode = 'dependencies', center?: string) => {
     const validation = dslStatusRef.current
-    if (!schema || layouting || validation.status !== 'idle') return
+    if (!schema || !visibleTables.length || layouting || activeLayout?.locked || validation.status !== 'idle') return
+    const request = ++layoutRequest.current
+    setOrganizeMenu(null)
     setLayouting(true)
     try {
-      const heights: Record<string, number> = {}
-      if (viewMode !== 'collapsed') {
-        nodesRef.current.forEach(n => {
-          heights[n.id] = sizeOf(n.id).height
-        })
-      }
-      const pending = pendingTableNames(pendingDeletionsRef.current, activeLayoutId)
-      const viewTables = activeLayout?.tables ?? schema.tables.map(table => table.name)
-      const filter = activeLayout || pending.size > 0
-        ? new Set(viewTables.filter(name => !pending.has(name)))
-        : undefined
-      const { positions } = await computeELKLayout(schema, heights, filter)
-      if (validation !== dslStatusRef.current || schema !== schemaRef.current) return
+      const sizes = new Map(visibleTables.map(t => [t.name, sizeOf(t.name)]))
+      const positions = await organizeTables(visibleTables, sizes, mode, center)
+      if (request !== layoutRequest.current || layoutScope !== currentLayoutScope.current ||
+          validation !== dslStatusRef.current || schema !== schemaRef.current) return
       for (const name of pendingTableNames(pendingDeletionsRef.current, activeLayoutId)) {
         delete positions[name]
       }
@@ -917,25 +917,26 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
       // that timer fires would silently revert to the pre-Organize positions
       persistSession(serializeSchema(schema))
       // re-frame the camera on the freshly arranged tables
-      setTimeout(() => rfInstanceRef.current?.fitView({ padding: 0.2, duration: 400 }), 60)
+      requestAnimationFrame(() => {
+        if (layoutScope === currentLayoutScope.current) {
+          void rfInstanceRef.current?.fitView({ nodes: visibleTables.map(t => ({ id: t.name })), padding: 0.2, duration: 400 })
+        }
+      })
     } catch (err) {
-      console.error('ELK layout failed:', err)
+      console.error('Organize failed:', err)
+      showToast(lang === 'ru' ? 'Не удалось расставить таблицы' : 'Could not arrange tables')
     } finally {
       setLayouting(false)
     }
-  }, [schema, layouting, setNodes, baseTagFilter, viewMode, activeLayout, activeLayoutId, persistSession, setLayoutPositions, serializeSchema])
+  }, [schema, layouting, visibleTables, layoutScope, sizeOf, setNodes, baseTagFilter, activeLayout, activeLayoutId, persistSession, setLayoutPositions, serializeSchema, showToast, lang])
 
   useEffect(() => {
     if (!pendingELK || layouting || canvasReadOnly || nodes.length === 0) return
-    const visibleNodes = baseTagFilter.size > 0 && schema
-      ? nodes.filter(n => schema.tables.find(t => t.name === n.id)?.tags?.some(tag => baseTagFilter.has(tag)))
-      : nodes
-    if (visibleNodes.length === 0) return
-    if (visibleNodes.some(n => !sizesRef.current[n.id])) return
+    if (!visibleTables.length || visibleTables.some(t => !sizesRef.current[t.name])) return
     setPendingELK(false)
     handleLayout()
     // eslint-disable-next-line react-hooks/exhaustive-deps -- sizesVersion stands in for sizesRef
-  }, [pendingELK, nodes, layouting, handleLayout, baseTagFilter, schema, sizesVersion, canvasReadOnly])
+  }, [pendingELK, nodes, layouting, handleLayout, visibleTables, sizesVersion, canvasReadOnly])
 
   // persist a dragged position to the active view: layout ref, else master
   // (tag-filter view is ephemeral — no persistence)
@@ -1651,6 +1652,8 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
     if (initialProject) handleOpen(initialProject)
   }, [initialProject, handleOpen])
 
+  const disableOrganize = layouting || canvasReadOnly || !!activeLayout?.locked || !visibleTables.length
+  const focusTable = actionSelection.size === 1 ? [...actionSelection][0] : null
   if (!schema) {
     return <UploadZone lang={lang} theme={theme} onThemeToggle={onThemeToggle} onOpen={handleOpen} />
   }
@@ -1899,17 +1902,37 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
             </div>
           )}
 
-          {/* Organize (ELK) */}
-          <div className={appStyles.toolPill}>
-            <button
-              onClick={handleLayout}
-              disabled={layouting || canvasReadOnly}
-              className={`${appStyles.toolBtn} ${layouting ? appStyles.toolBtnDisabled : ''}`}
-              title="Auto-arrange tables (ELK)"
-            >
-              <span className={appStyles.toolBtnIcon} style={layouting ? { display: 'inline-block', transform: 'rotate(90deg)' } : undefined}>⟳</span>
-              <span className={appStyles.toolBtnLabel}>{layouting ? '...' : 'Organize'}</span>
-            </button>
+          <div className={appStyles.groupsPill} ref={organizeRef}
+            onKeyDown={event => { if (event.key === 'Escape') setOrganizeMenu(null) }}>
+            <div className={appStyles.organizeButtons}>
+              <button onClick={() => void handleLayout()} disabled={disableOrganize} className={appStyles.groupsBtn}
+                title={lang === 'ru' ? 'Расставить видимые таблицы по зависимостям' : 'Arrange visible tables by dependencies'}>
+                <span className={appStyles.toolBtnIcon}>⟳</span>
+                <span className={appStyles.toolBtnLabel}>{layouting ? '…' : 'Organize'}</span>
+              </button>
+              <button className={appStyles.organizeToggle} disabled={disableOrganize} aria-expanded={!!organizeMenu}
+                aria-label={lang === 'ru' ? 'Варианты расстановки' : 'Arrangement options'}
+                onClick={() => setOrganizeMenu(menu => menu ? null : 'modes')}>▾</button>
+            </div>
+            {organizeMenu && !disableOrganize && (
+              <div className={appStyles.groupsDropdown}>
+                {organizeMenu === 'modes' ? <>
+                  <button className={appStyles.groupsAllBtn} onClick={() => void handleLayout()}>
+                    {lang === 'ru' ? 'По зависимостям' : 'By dependencies'}
+                  </button>
+                  <button className={appStyles.groupsAllBtn}
+                    onClick={() => focusTable ? void handleLayout('radial', focusTable) : setOrganizeMenu('center')}>
+                    {lang === 'ru' ? 'Вокруг таблицы' : 'Around table'} {focusTable ?? '…'}
+                  </button>
+                  <button className={appStyles.groupsAllBtn} onClick={() => void handleLayout('types')}>
+                    {lang === 'ru' ? 'По типам таблиц' : 'By table type'}
+                  </button>
+                </> : <div className={appStyles.centerList}>
+                  {visibleTables.map(t => <button key={t.name} className={appStyles.groupsAllBtn}
+                    onClick={() => void handleLayout('radial', t.name)}>{t.name}</button>)}
+                </div>}
+              </div>
+            )}
           </div>
 
           {/* Schema editor split view */}
