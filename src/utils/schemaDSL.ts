@@ -139,7 +139,7 @@ export function schemaToDSL(schema: Schema, masterPositions: Record<string, { x:
 
 // ── DSL text → Schema + diagnostics ────────────────────────────────────────
 const REL_RE = /^([A-Za-z_]\w*)\.([A-Za-z_]\w*)\s*>\s*([A-Za-z_]\w*)\.([A-Za-z_]\w*)$/
-const TABLE_SETTING_RE = /^(type|color|tags)\s*:\s*(.*)$/i
+const TABLE_SETTING_RE = /^([A-Za-z_]\w*)\s*:\s*(.*)$/
 
 function applyTableSetting(table: Table, key: string, value: string): string | undefined {
   if (key === 'type') {
@@ -166,6 +166,8 @@ function applyTableSetting(table: Table, key: string, value: string): string | u
     return
   }
 
+  if (key !== 'tags') return `Unknown table setting "${key}" — expected type, color or tags`
+
   let tags: unknown
   try {
     tags = JSON.parse(value)
@@ -180,8 +182,8 @@ function applyTableSetting(table: Table, key: string, value: string): string | u
 }
 
 export function dslToSchema(text: string, prevSchema?: Schema): DSLResult {
-  // Older drafts can omit table settings. Explicit values override metadata
-  // from the pre-edit schema, including the defaults that clear a value.
+  // Omitted settings keep existing values or use defaults for a new table.
+  // An explicit none, auto or [] clears the corresponding value.
   const prevMeta = new Map(prevSchema?.tables.map(t => [t.name, t]) ?? [])
   const prevLayouts = new Map(prevSchema?.layouts?.map(l => [l.name, l]) ?? [])
   const diagnostics: DSLDiagnostic[] = []
@@ -201,17 +203,12 @@ export function dslToSchema(text: string, prevSchema?: Schema): DSLResult {
   let cur: Table | null = null
   let curCols: Set<string> | null = null
   const tableSettings = new Set<string>()
-  let separatorLines = 0
   let curLayoutLines: { line: number; text: string }[] | null = null
 
   for (let i = 0; i < lines.length; i++) {
     const lineNo = i + 1
     const line = lines[i].trim()
-    if (!line) {
-      if (mode === 'table' && tableSettings.size && !curCols?.size) separatorLines++
-      continue
-    }
-    if (line.startsWith('//') || line.startsWith('--')) continue
+    if (!line || line.startsWith('//') || line.startsWith('--')) continue
 
     if (mode === 'none') {
       blockStart = lineNo
@@ -226,19 +223,21 @@ export function dslToSchema(text: string, prevSchema?: Schema): DSLResult {
         mode = 'layout'
         continue
       }
-      const tm = /^Table\s+(.+?)\s*\{?\s*$/i.exec(line)
+      const tm = /^Table\s+([^{}]+?)\s*(?:\{\s*(\})?)?$/i.exec(line)
       if (tm) {
         const name = tm[1].trim()
         if (!IDENT.test(name)) diagnostics.push({ line: lineNo, message: `Invalid table name "${name}" — latin letters, digits and _ only` })
         if (byName.has(name)) diagnostics.push({ line: lineNo, message: `Duplicate table "${name}"` })
         const prev = prevMeta.get(name)
-        cur = { name, columns: [], tags: prev?.tags ?? [] }
-        if (prev?.type) cur.type = prev.type
-        if (prev?.color) cur.color = prev.color
-        tables.push(cur); byName.set(name, cur)
+        const table: Table = { name, columns: [], tags: prev?.tags ?? [] }
+        if (prev?.type) table.type = prev.type
+        if (prev?.color) table.color = prev.color
+        tables.push(table)
+        byName.set(name, table)
+        if (tm[2]) continue // An inline empty block is already closed.
+        cur = table
         curCols = new Set()
         tableSettings.clear()
-        separatorLines = 0
         mode = 'table'
         continue
       }
@@ -257,18 +256,12 @@ export function dslToSchema(text: string, prevSchema?: Schema): DSLResult {
             value += '\n' + lines[++i].trim()
           }
         }
-        const error = curCols.size
-          ? 'Put table settings before the columns'
-          : tableSettings.has(key)
-            ? `Duplicate table setting "${key}"`
-            : applyTableSetting(cur, key, value)
+        const error = tableSettings.has(key)
+          ? `Duplicate table setting "${key}"`
+          : applyTableSetting(cur, key, value)
         if (error) diagnostics.push({ line: lineNo, message: error })
         tableSettings.add(key)
-        separatorLines = 0
         continue
-      }
-      if (!curCols.size && tableSettings.size && separatorLines !== 1) {
-        diagnostics.push({ line: lineNo, message: 'Leave exactly one blank line between table settings and columns' })
       }
       const [, colName, rawDefinition = ''] = /^(\S+)(?:\s+(.+))?$/.exec(line)!
       const suffix = /\s+comment\s+("(?:[^"\\]|\\.)*")$/i.exec(rawDefinition)
