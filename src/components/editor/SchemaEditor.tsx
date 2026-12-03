@@ -18,6 +18,8 @@ const schemaLang = StreamLanguage.define<Record<string, never>>({
     if (stream.match(/"(?:[^"\\]|\\.)*"/)) return 'string'
     if (stream.match(/\/\/[^\n]*/)) return 'comment'
     if (stream.match(/--[^\n]*/)) return 'comment'
+    if (stream.match(/(?:type|color|tags)(?=\s*:)/i)) return 'keyword'
+    if (stream.match(/#[0-9a-f]{6}\b/i)) return 'literal'
     if (stream.eat('{') || stream.eat('}')) return 'bracket'
     if (stream.eat('>')) return 'operator'
     if (stream.match(/[\w]+(?:\([^)]*\))?(?:\.\w+)*/)) {
