@@ -98,12 +98,12 @@ export function schemaToDSL(schema: Schema, masterPositions: Record<string, { x:
       if (c.comment) parts.push('comment', JSON.stringify(c.comment))
       return '  ' + parts.join(' ')
     })
-    const settings = [
-      `  type: ${t.type ?? 'none'}`,
-      `  color: ${t.color ?? 'auto'}`,
-      `  tags: ${JSON.stringify(t.tags ?? [])}`,
-    ]
-    return [`Table ${t.name} {`, ...settings, ...(cols.length ? ['', ...cols] : []), '}'].join('\n')
+    const lines = [`Table ${t.name} {`]
+    if (t.type) lines.push(`  type: ${t.type}`)
+    if (t.color) lines.push(`  color: ${t.color}`)
+    if (t.tags?.length) lines.push(`  tags: ${JSON.stringify(t.tags)}`)
+    if (lines.length > 1 && cols.length) lines.push('')
+    return [...lines, ...cols, '}'].join('\n')
   })
 
   const rels: string[] = []
@@ -141,25 +141,19 @@ export function schemaToDSL(schema: Schema, masterPositions: Record<string, { x:
 const REL_RE = /^([A-Za-z_]\w*)\.([A-Za-z_]\w*)\s*>\s*([A-Za-z_]\w*)\.([A-Za-z_]\w*)$/
 const TABLE_SETTING_RE = /^([A-Za-z_]\w*)\s*:\s*(.*)$/
 
-function applyTableSetting(table: Table, key: string, value: string): string | undefined {
+function applyTableSetting(table: Table, key: string, value: string, previousColor?: string): string | undefined {
   if (key === 'type') {
-    if (value === 'none') {
-      delete table.type
-      return
-    }
+    if (value === 'none') return
     const type = TABLE_TYPES.find(type => type.value === value)
     if (!type) return `Unknown table type "${value}" — expected none or ${TABLE_TYPES.map(type => type.value).join(', ')}`
     table.type = type.value
     return
   }
   if (key === 'color') {
-    if (value === 'auto') {
-      delete table.color
-      return
-    }
+    if (value === 'auto') return
     // Keep an existing imported color round-trippable. New overrides use the
     // six-digit format required by the canvas when it adds an alpha channel.
-    if (value !== table.color && !/^#[0-9a-f]{6}$/i.test(value)) {
+    if (value !== previousColor && !/^#[0-9a-f]{6}$/i.test(value)) {
       return 'Invalid table color — expected "auto" or a color such as #6366f1'
     }
     table.color = value
@@ -182,9 +176,9 @@ function applyTableSetting(table: Table, key: string, value: string): string | u
 }
 
 export function dslToSchema(text: string, prevSchema?: Schema): DSLResult {
-  // Omitted settings keep existing values or use defaults for a new table.
-  // An explicit none, auto or [] clears the corresponding value.
-  const prevMeta = new Map(prevSchema?.tables.map(t => [t.name, t]) ?? [])
+  // Previous colors only validate explicitly written legacy overrides.
+  // Each table starts with default settings, so omitted properties reset.
+  const prevColors = new Map(prevSchema?.tables.map(t => [t.name, t.color]) ?? [])
   const prevLayouts = new Map(prevSchema?.layouts?.map(l => [l.name, l]) ?? [])
   const diagnostics: DSLDiagnostic[] = []
   const tables: Table[] = []
@@ -228,10 +222,7 @@ export function dslToSchema(text: string, prevSchema?: Schema): DSLResult {
         const name = tm[1].trim()
         if (!IDENT.test(name)) diagnostics.push({ line: lineNo, message: `Invalid table name "${name}" — latin letters, digits and _ only` })
         if (byName.has(name)) diagnostics.push({ line: lineNo, message: `Duplicate table "${name}"` })
-        const prev = prevMeta.get(name)
-        const table: Table = { name, columns: [], tags: prev?.tags ?? [] }
-        if (prev?.type) table.type = prev.type
-        if (prev?.color) table.color = prev.color
+        const table: Table = { name, columns: [], tags: [] }
         tables.push(table)
         byName.set(name, table)
         if (tm[2]) continue // An inline empty block is already closed.
@@ -258,7 +249,7 @@ export function dslToSchema(text: string, prevSchema?: Schema): DSLResult {
         }
         const error = tableSettings.has(key)
           ? `Duplicate table setting "${key}"`
-          : applyTableSetting(cur, key, value)
+          : applyTableSetting(cur, key, value, prevColors.get(cur.name))
         if (error) diagnostics.push({ line: lineNo, message: error })
         tableSettings.add(key)
         continue
