@@ -744,6 +744,20 @@
   min-height: 120px;
 }
 
+.addTablesSection + .addTablesSection {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(var(--overlay-rgb), 0.12);
+}
+
+.addTablesSectionTitle {
+  margin: 0 0 10px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
 .addTablesGrid {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
