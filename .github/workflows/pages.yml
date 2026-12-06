@@ -23,23 +23,6 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build -- --base=./
-      - name: Check out the routing preview
-        uses: actions/checkout@v6
-        with:
-          # Keep the preview reproducible across production releases.
-          ref: 3ba26a413c1aa9a870e72797d3d156b0991ec36f
-          path: routing-preview-source
-          persist-credentials: false
-      - name: Build the routing preview
-        working-directory: routing-preview-source
-        env:
-          VITE_STORAGE_NAMESPACE: routing-preview
-        run: |
-          npm ci
-          npm run build -- --base=./
-          cp THIRD_PARTY_NOTICES.md dist/third-party-notices.txt
-          cp node_modules/libavoid-js/LICENSE dist/libavoid-license.txt
-          mv dist ../dist/routing-preview
       - uses: actions/upload-pages-artifact@v5
         with:
           path: dist
