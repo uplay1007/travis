@@ -2181,6 +2181,7 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
         <AddTablesModal
           schema={schema}
           excludeNames={new Set(activeLayout.tables)}
+          focusTable={focusTable}
           lang={lang}
           onConfirm={addTablesToLayout}
           onClose={() => setAddTablesOpen(false)}
@@ -2289,9 +2290,10 @@ function AddTableCard({ table, selected, onClick }: {
   )
 }
 
-function AddTablesModal({ schema, excludeNames, lang, onConfirm, onClose }: {
+function AddTablesModal({ schema, excludeNames, focusTable, lang, onConfirm, onClose }: {
   schema: Schema
   excludeNames: Set<string>
+  focusTable: string | null
   lang: Lang
   onConfirm: (names: string[]) => void
   onClose: () => void
@@ -2307,6 +2309,23 @@ function AddTablesModal({ schema, excludeNames, lang, onConfirm, onClose }: {
     const q = search.trim().toLowerCase()
     return q ? candidates.filter(t => t.name.toLowerCase().includes(q)) : candidates
   }, [candidates, search])
+  const sections = useMemo(() => {
+    if (focusTable === null) return [{ key: 'all', title: null, tables: filtered }]
+
+    const relatedNames = fkNeighborhood(schema.tables, focusTable)
+    return [
+      {
+        key: 'related',
+        title: lang === 'ru' ? `Связаны с ${focusTable}` : `Related to ${focusTable}`,
+        tables: filtered.filter(t => relatedNames.has(t.name)),
+      },
+      {
+        key: 'other',
+        title: lang === 'ru' ? 'Остальные таблицы' : 'Other tables',
+        tables: filtered.filter(t => !relatedNames.has(t.name)),
+      },
+    ].filter(section => section.tables.length > 0)
+  }, [filtered, focusTable, lang, schema.tables])
 
   const toggle = (name: string, shiftKey: boolean) => {
     setSelected(prev => {
@@ -2341,18 +2360,21 @@ function AddTablesModal({ schema, excludeNames, lang, onConfirm, onClose }: {
                 ? (lang === 'ru' ? 'Все таблицы уже в этом слое' : 'All tables are already in this layout')
                 : (lang === 'ru' ? 'Ничего не найдено' : 'No tables found')}
             </div>
-          ) : (
-            <div className={appStyles.addTablesGrid}>
-              {filtered.map(t => (
-                <AddTableCard
-                  key={t.name}
-                  table={t}
-                  selected={selected.has(t.name)}
-                  onClick={e => toggle(t.name, e.shiftKey)}
-                />
-              ))}
+          ) : sections.map(section => (
+            <div key={section.key} className={appStyles.addTablesSection}>
+              {section.title && <h2 className={appStyles.addTablesSectionTitle}>{section.title}</h2>}
+              <div className={appStyles.addTablesGrid}>
+                {section.tables.map(t => (
+                  <AddTableCard
+                    key={t.name}
+                    table={t}
+                    selected={selected.has(t.name)}
+                    onClick={e => toggle(t.name, e.shiftKey)}
+                  />
+                ))}
+              </div>
             </div>
-          )}
+          ))}
         </div>
 
         <div className={appStyles.layoutModalFooter}>
