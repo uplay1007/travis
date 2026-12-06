@@ -1,7 +1,14 @@
+/// <reference types="vite/client" />
+
 import type { Schema } from '../types/schema'
 
+// GitHub Pages previews share the production origin. Give preview builds
+// their own browser sessions and named saves.
+const storageNamespace = import.meta.env.VITE_STORAGE_NAMESPACE
+const storagePrefix = storageNamespace ? `${storageNamespace}:` : ''
+
 // ── Current session (auto-save while working) ──────────────────────────────
-const CURRENT_KEY = 'dbv_current'
+const CURRENT_KEY = `${storagePrefix}dbv_current`
 const SESSION_VERSION = 2  // bump when session format changes
 
 export interface CurrentSession {
@@ -35,7 +42,7 @@ export function clearCurrentSession() {
 }
 
 // ── Named saves ────────────────────────────────────────────────────────────
-const SAVES_KEY = 'dbv_saves'
+const SAVES_KEY = `${storagePrefix}dbv_saves`
 
 export interface SavedDB {
   id: string
