@@ -1,5 +1,6 @@
 import ELK, { type ElkNode, type ElkExtendedEdge, type ElkPort } from 'elkjs/lib/elk.bundled.js'
 import { TABLE_TYPES } from '../utils/tableTypes'
+import type { Pt, Rect } from '../utils/orthoRoute'
 import type { Schema, Table } from '../types/schema'
 
 const NODE_WIDTH = 280
@@ -51,6 +52,15 @@ function getComponents(schema: Schema): string[][] {
 
 export interface RoutePoint { x: number; y: number }
 export type NodePositions = Record<string, { x: number; y: number }>
+export interface ElkRoutes {
+  bounds: Map<string, Rect>
+  paths: Map<string, Pt[]>
+}
+
+interface OrganizedLayout {
+  positions: NodePositions
+  elkRoutes?: ElkRoutes
+}
 
 // Same PK-first / FK-second / rest-last ordering TableNode renders columns
 // in, so a port's position in the FIXED_ORDER list matches its visual row.
@@ -104,13 +114,14 @@ export async function computeELKLayout(
   measuredHeights?: Record<string, number>,
   filterTableNames?: Set<string>,
   measuredWidths?: Record<string, number>,
-): Promise<{ positions: NodePositions }> {
+): Promise<OrganizedLayout> {
   const elk = new ELK()
   const filteredSchema = filterTableNames
     ? { ...schema, tables: schema.tables.filter(t => filterTableNames.has(t.name)) }
     : schema
   const components = getComponents(filteredSchema)
   const allPositions: NodePositions = {}
+  const elkRoutes: ElkRoutes = { bounds: new Map(), paths: new Map() }
 
   let curX = 0, curY = 0, rowH = 0
 
@@ -170,12 +181,7 @@ export async function computeELKLayout(
       edges,
     })
 
-    const compPositions: NodePositions = {}
     const nodes = result.children ?? []
-    for (const node of nodes) {
-      compPositions[node.id] = { x: node.x ?? 0, y: node.y ?? 0 }
-    }
-
     if (nodes.length === 0) continue
 
     const nodeRects = nodes.map(n => ({
@@ -202,14 +208,23 @@ export async function computeELKLayout(
     const offsetX = curX - minX
     const offsetY = curY - minY
 
-    for (const [id, pos] of Object.entries(compPositions)) {
-      allPositions[id] = { x: pos.x + offsetX, y: pos.y + offsetY }
+    nodes.forEach((node, i) => {
+      const { x, y, w, h } = nodeRects[i]
+      const position = { x: x + offsetX, y: y + offsetY }
+      allPositions[node.id] = position
+      elkRoutes.bounds.set(node.id, { ...position, width: w, height: h })
+    })
+    for (const edge of result.edges ?? []) {
+      const [section, extraSection] = edge.sections ?? []
+      if (!section || extraSection) continue
+      const points = [section.startPoint, ...(section.bendPoints ?? []), section.endPoint]
+      elkRoutes.paths.set(edge.id, points.map(({ x, y }) => ({ x: x + offsetX, y: y + offsetY })))
     }
     curX += w + COMP_GAP_X
     rowH = Math.max(rowH, h)
   }
 
-  return { positions: allPositions }
+  return { positions: allPositions, elkRoutes }
 }
 
 export type OrganizeMode = 'dependencies' | 'radial' | 'types'
@@ -315,10 +330,10 @@ function placeRadially(tables: Table[], sizes: Map<string, CardSize>, center: st
   return positions
 }
 
-export async function organizeTables(tables: Table[], sizes: Map<string, CardSize>, mode: OrganizeMode, center?: string) {
-  if (mode === 'types') return placeTypeLanes(tables, sizes)
-  if (mode === 'radial' && center && sizes.has(center)) return placeRadially(tables, sizes, center)
+export async function organizeTables(tables: Table[], sizes: Map<string, CardSize>, mode: OrganizeMode, center?: string): Promise<OrganizedLayout> {
+  if (mode === 'types') return { positions: placeTypeLanes(tables, sizes) }
+  if (mode === 'radial' && center && sizes.has(center)) return { positions: placeRadially(tables, sizes, center) }
   const heights = Object.fromEntries([...sizes].map(([name, size]) => [name, size.height]))
   const widths = Object.fromEntries([...sizes].map(([name, size]) => [name, size.width]))
-  return (await computeELKLayout({ tables }, heights, undefined, widths)).positions
+  return computeELKLayout({ tables }, heights, undefined, widths)
 }

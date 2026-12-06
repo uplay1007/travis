@@ -34,6 +34,7 @@ export interface OrthoEdgeData extends Record<string, unknown> {
   // the same line (see spreadOverlappingSegments). Absent only when no clear
   // route was found, which falls back to a plain stepped path below.
   points?: Pt[]
+  routingEngine?: 'travis' | 'elk' | 'libavoid'
 }
 
 const LABEL_OFF = 24
@@ -53,7 +54,7 @@ export function OrthoEdge({
   const [hovered, setHovered] = useState(false)
   const {
     label, color, relType, sourceColor, targetColor, sourceColumn, targetColumn,
-    sourcePoint, targetPoint, sourceSide, targetSide, points,
+    sourcePoint, targetPoint, sourceSide, targetSide, points, routingEngine,
   } = (data ?? {}) as OrthoEdgeData
   const hl = useContext(HighlightCtx)
   const edgeHover = useContext(EdgeHoverCtx)
@@ -144,6 +145,7 @@ export function OrthoEdge({
       )}
       <path
         id={id}
+        data-routing-engine={points ? routingEngine : 'fallback'}
         d={edgePath}
         fill="none"
         stroke={activeColor}

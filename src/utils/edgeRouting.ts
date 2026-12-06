@@ -1,6 +1,6 @@
 import { routeOrtho, segHitsRect, spreadOverlappingSegments, type Pt, type Rect as TableRect, type Side } from './orthoRoute'
 
-interface Connection { id: string; source: string; target: string }
+export interface Connection { id: string; source: string; target: string }
 type AnchorKey = 'sourcePoint' | 'targetPoint'
 interface Slot { edgeId: string; end: 'source' | 'target'; otherMid: Pt }
 
@@ -67,7 +67,7 @@ function pickBestSides(a: TableRect, b: TableRect): { aSide: Side; bSide: Side }
   return best
 }
 
-interface EdgeAnchors {
+export interface EdgeAnchors {
   sourcePoint: { x: number; y: number }
   targetPoint: { x: number; y: number }
   sourceSide: Side
@@ -147,28 +147,40 @@ export interface RoutingPlan {
   paths: Map<string, Pt[]>
   rects: Map<string, TableRect>
   dragging: boolean
+  engines?: Map<string, 'elk' | 'libavoid'>
 }
 
 // Count visible contacts, including a bend touching another line. A shared
 // stretch also counts: replacing a crossing with two superimposed edges hides it.
-function contacts(a: Pt[], b: Pt[]) {
+function contacts(a: Pt[], b: Pt[], clearance: number) {
   let count = 0
+  let crowding = 0
   for (let i = 1; i < a.length; i++) {
     const p = a[i - 1], q = a[i]
     for (let j = 1; j < b.length; j++) {
       const r = b[j - 1], s = b[j]
-      if (Math.max(p.x, q.x) < Math.min(r.x, s.x) || Math.max(r.x, s.x) < Math.min(p.x, q.x)) continue
-      if (Math.max(p.y, q.y) < Math.min(r.y, s.y) || Math.max(r.y, s.y) < Math.min(p.y, q.y)) continue
-      count++
+      const overlapX = Math.min(Math.max(p.x, q.x), Math.max(r.x, s.x)) - Math.max(Math.min(p.x, q.x), Math.min(r.x, s.x))
+      const overlapY = Math.min(Math.max(p.y, q.y), Math.max(r.y, s.y)) - Math.max(Math.min(p.y, q.y), Math.min(r.y, s.y))
+      if (overlapX >= 0 && overlapY >= 0) count++
+      if (clearance) {
+        if (p.y === q.y && r.y === s.y && overlapX > 0) {
+          crowding += overlapX * Math.max(0, 1 - Math.abs(p.y - r.y) / clearance)
+        }
+        if (p.x === q.x && r.x === s.x && overlapY > 0) {
+          crowding += overlapY * Math.max(0, 1 - Math.abs(p.x - r.x) / clearance)
+        }
+      }
     }
   }
-  return count
+  return { count, crowding }
 }
 
-function scorePaths(paths: Map<string, Pt[]>, obstacles: TableRect[]) {
+export function scorePaths(paths: Map<string, Pt[]>, obstacles: TableRect[], clearance = 0) {
   const entries = [...paths]
   const conflicts = new Set<string>()
+  const crowded = new Set<string>()
   let count = 0
+  let crowding = 0
   let cost = 0
   let cardHits = 0
   for (let i = 0; i < entries.length; i++) {
@@ -179,15 +191,20 @@ function scorePaths(paths: Map<string, Pt[]>, obstacles: TableRect[]) {
       cost += Math.abs(path[k].x - path[k - 1].x) + Math.abs(path[k].y - path[k - 1].y)
     }
     for (let j = 0; j < i; j++) {
-      const n = contacts(path, entries[j][1])
-      if (n) {
-        count += n
+      const pair = contacts(path, entries[j][1], clearance)
+      if (pair.count) {
+        count += pair.count
         conflicts.add(id)
         conflicts.add(entries[j][0])
       }
+      if (pair.crowding) {
+        crowding += pair.crowding
+        crowded.add(id)
+        crowded.add(entries[j][0])
+      }
     }
   }
-  return { count, cost, conflicts, cardHits }
+  return { count, cost, conflicts, cardHits, crowding, crowded }
 }
 
 function sameRect(a: TableRect | undefined, b: TableRect) {

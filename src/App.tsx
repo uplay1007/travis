@@ -32,8 +32,9 @@ import { ViewModeCtx, type ViewMode, type ViewModeCtxValue } from './contexts/vi
 import { ThemeCtx } from './contexts/theme'
 import { OrthoEdge, type OrthoEdgeData } from './components/canvas/OrthoEdge'
 import { planRoutes, SIDE_GAP_CLEARANCE, type RoutingPlan } from './utils/edgeRouting'
+import { elkMatchesView, needsAvoidRoutes, preferCandidateRoutes } from './utils/hybridRouting'
 import type { Rect as TableRect } from './utils/orthoRoute'
-import { computeELKLayout, organizeTables, type OrganizeMode } from './services/layoutService'
+import { computeELKLayout, organizeTables, type ElkRoutes, type OrganizeMode } from './services/layoutService'
 import { resolveOverlaps, type Rect } from './utils/separateNodes'
 import { TableEditor } from './components/editor/TableEditor'
 import { Sidebar } from './components/shell/Sidebar'
@@ -56,6 +57,7 @@ import appStyles from './App.module.css'
 
 const NODE_TYPES = { table: TableNode }
 const EDGE_TYPES = { fk: OrthoEdge }
+const HYBRID_ROUTING = new URLSearchParams(window.location.search).get('routing') !== 'classic'
 
 interface NodeSize { width: number; height: number }
 
@@ -607,9 +609,11 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
   const currentLayoutScope = useRef(layoutScope)
   currentLayoutScope.current = layoutScope
   const layoutRequest = useRef(0)
+  const [elkRoutes, setElkRoutes] = useState<ElkRoutes>()
 
   const lastPlan = useRef<RoutingPlan>()
-  const routing = useMemo(() => {
+  const lastDisplayedPlan = useRef<RoutingPlan>()
+  const { basePlan, visibleEdges } = useMemo(() => {
     let visibleEdges = edges
     if (scopedVisibleNames) {
       visibleEdges = visibleEdges.filter(e => scopedVisibleNames.has(e.source) && scopedVisibleNames.has(e.target))
@@ -622,8 +626,42 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
     for (const n of displayNodes) {
       if (!n.hidden) rects.set(n.id, { ...n.position, ...sizeOf(n.id) })
     }
-    const plan = planRoutes(visibleEdges, rects, displayNodes.some(n => n.dragging), lastPlan.current)
-    const routedEdges = visibleEdges.map(e => {
+    const dragging = displayNodes.some(n => n.dragging)
+    const previous = dragging ? lastDisplayedPlan.current : lastPlan.current
+    const basePlan = planRoutes(visibleEdges, rects, dragging, previous)
+    return { basePlan, visibleEdges }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- sizesVersion stands in for sizesRef
+  }, [edges, scopedVisibleNames, hiddenNames, displayNodes, sizeOf, sizesVersion])
+  useEffect(() => { lastPlan.current = basePlan }, [basePlan])
+
+  const elkPlan = useMemo(() => (
+    HYBRID_ROUTING && !basePlan.dragging && elkRoutes && elkMatchesView(elkRoutes, basePlan.rects)
+      ? preferCandidateRoutes(basePlan, visibleEdges, elkRoutes.paths, 'elk')
+      : basePlan
+  ), [basePlan, elkRoutes, visibleEdges])
+  const [avoidResult, setAvoidResult] = useState<{ input: RoutingPlan; plan: RoutingPlan }>()
+  useEffect(() => {
+    if (!HYBRID_ROUTING || elkPlan.dragging || !needsAvoidRoutes(elkPlan)) return
+    let cancelled = false
+    // Keep routing responsive during drags and card expansion. The current
+    // router supplies immediate paths while the optional refinement loads.
+    const timeout = setTimeout(async () => {
+      try {
+        const { findAvoidRoutes } = await import('./services/avoidRouting')
+        if (cancelled) return
+        const paths = await findAvoidRoutes(visibleEdges, elkPlan)
+        if (!cancelled) setAvoidResult({ input: elkPlan, plan: preferCandidateRoutes(elkPlan, visibleEdges, paths, 'libavoid') })
+      } catch (error) {
+        if (!cancelled) console.warn('libavoid could not refine the displayed routes:', error)
+      }
+    }, 140)
+    return () => { cancelled = true; clearTimeout(timeout) }
+  }, [elkPlan, visibleEdges])
+
+  const plan = avoidResult?.input === elkPlan ? avoidResult.plan : elkPlan
+  useEffect(() => { lastDisplayedPlan.current = plan }, [plan])
+  const displayEdges = useMemo(() => (
+    visibleEdges.map(e => {
       const a = plan.anchors.get(e.id)
       if (!a) return e
       return {
@@ -637,15 +675,11 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
           sourceSide: a.sourceSide,
           targetSide: a.targetSide,
           points: plan.paths.get(e.id),
+          routingEngine: plan.engines?.get(e.id) ?? 'travis',
         } satisfies OrthoEdgeData,
       }
     })
-    return { plan, routedEdges }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- sizesVersion stands in for sizesRef
-  }, [edges, scopedVisibleNames, hiddenNames, displayNodes, sizeOf, sizesVersion])
-
-  useEffect(() => { lastPlan.current = routing.plan }, [routing])
-  const displayEdges = routing.routedEdges
+  ), [visibleEdges, plan])
 
   // Reflect React Flow's marquee and native single selection in the canvas UI.
   // Modifier clicks update the app's selection through handleTableClick.
@@ -795,12 +829,13 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
     const sizes = new Map(tables.map(t => [t.name, sizeOf(t.name)]))
     let cancelled = false
     const request = ++layoutRequest.current
-    organizeTables(tables, sizes, 'dependencies').then(positions => {
+    organizeTables(tables, sizes, 'dependencies').then(({ positions, elkRoutes }) => {
       if (cancelled || request !== layoutRequest.current || validation !== dslStatusRef.current || schema !== schemaRef.current) return
       const pending = pendingTableNames(pendingDeletionsRef.current, null)
       setNodes(prev => prev.map(n =>
         positions[n.id] && !pending.has(n.id) ? { ...n, position: positions[n.id] } : n
       ))
+      setElkRoutes(elkRoutes)
       if (tagChanged) setTimeout(() => rfInstanceRef.current?.fitView({ padding: 0.2, duration: 400 }), 50)
     })
     return () => { cancelled = true }
@@ -900,7 +935,7 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
     setLayouting(true)
     try {
       const sizes = new Map(visibleTables.map(t => [t.name, sizeOf(t.name)]))
-      const positions = await organizeTables(visibleTables, sizes, mode, center)
+      const { positions, elkRoutes } = await organizeTables(visibleTables, sizes, mode, center)
       if (request !== layoutRequest.current || layoutScope !== currentLayoutScope.current ||
           validation !== dslStatusRef.current || schema !== schemaRef.current) return
       for (const name of pendingTableNames(pendingDeletionsRef.current, activeLayoutId)) {
@@ -912,6 +947,7 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
         masterPositionsRef.current = { ...masterPositionsRef.current, ...positions }
       }
       setNodes(prev => prev.map(n => ({ ...n, position: positions[n.id] ?? n.position })))
+      setElkRoutes(elkRoutes)
       // save immediately — Organize is a deliberate "commit this result" action,
       // so it can't be left to the 1s drag-debounced autosave: a reload before
       // that timer fires would silently revert to the pre-Organize positions

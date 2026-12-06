@@ -1,5 +1,9 @@
 # Third-party notices
 
+## libavoid
+
+The routing experiment includes [libavoid-js 0.5.0](https://github.com/Aksem/libavoid-js/tree/v0.5.0), a WebAssembly build of the [Adaptagrams libavoid library](https://github.com/mjwybrow/adaptagrams/tree/master/cola/libavoid). The package is licensed under LGPL-2.1-or-later. Its source and WebAssembly build instructions are available in the linked libavoid-js repository.
+
 ## Uiverse theme switch
 
 [Theme switch styles](src/components/ui/ThemeSwitch.module.css) are adapted from the [switch by Madflows (Folarin Lawal)](https://uiverse.io/Madflows/fresh-fireant-15). The MIT license below applies to the original component.
