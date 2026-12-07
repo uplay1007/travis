@@ -25,15 +25,19 @@ Choose **Create a schema** to start with an empty canvas, then use **New Table**
 
 To try the editor with a populated schema, choose **Library**, **School**, **Online store**, or **Extra Large**. Extra Large models a marketplace with 70 tables, 97 foreign keys and 10 named layouts covering areas such as inventory, support and loyalty.
 
-![TraVis start screen with options to create a schema or open an existing file](screenshots/start-screen.png)
+![Start screen with four example schemas, from Library to the 70-table Extra Large marketplace](screenshots/start-screen.png)
 
 ## Explore and edit a schema
 
 Click a table to highlight its direct foreign-key neighbours. Hover over a relationship to see the two columns that participate in it. Drag cards to adjust their positions, or click **Organize** to arrange the visible tables by dependency. On large diagrams, tall columns can wrap to fit the proportions of the canvas. The arrow beside **Organize** also offers arrangements around a chosen table or by table type.
 
+![Extra Large marketplace after Organize, with all 70 tables visible on the canvas](screenshots/extra-large-organize.png)
+
 Choose **Extended** to read column comments, **Full** to see every column, **Compact** to show primary and foreign keys, or **Collapsed** to work at the table level. **Groups** and **Types** filter the canvas by tag and table role. A named layout can show a subset of the schema and keep its own positions and detail level. For example, a fulfillment layout can include orders, shipments and warehouses while the full model stays available under **All tables**.
 
 To expand a named layout, select one table and click **Add table**. Direct foreign-key neighbours appear first under **Related to**. Search covers both the related and remaining tables.
+
+![Add tables dialog showing four tables related to products above the Other tables section](screenshots/add-related-tables.png)
 
 Use the table form to edit columns, keys and relationships. The **Schema** button opens a text editor alongside the canvas. It uses a schema DSL with separate blocks for tables, relationships and layout positions. Valid edits update the diagram. The editor marks errors while the canvas continues to show the last valid model.
 
