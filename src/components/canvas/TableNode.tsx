@@ -246,7 +246,7 @@ export const TableNode = memo(({ data }: NodeProps) => {
       style={{ '--accent': accent, '--accent-glow': `${accent}55`, '--accent-glow2': `${accent}44` } as React.CSSProperties}
     >
       {/* One generic connection point per side of the whole card, not per
-          column — App.tsx picks whichever side of each table an edge should
+          column — planRoutes picks whichever side of each table an edge should
           use (whichever pair is closest, see pickBestSides) and fans out
           multiple edges sharing one side, then hands down the exact draw
           point via edge data (see OrthoEdge); these handles only need to

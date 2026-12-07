@@ -1,7 +1,8 @@
 import dagre from '@dagrejs/dagre'
-import type { Schema } from '../types/schema'
+import type { Schema } from '../../types/schema'
+import { getComponents } from '../tableGraph'
 
-export interface NodePos { id: string; x: number; y: number }
+interface NodePos { id: string; x: number; y: number }
 
 const NODE_WIDTH = 280
 const ROW_WRAP = 3200  // px — wrap to next row after this width
@@ -10,42 +11,6 @@ const COMP_GAP_Y = 200
 
 function nodeHeight(colCount: number): number {
   return 44 + colCount * 32
-}
-
-// Find weakly-connected components (undirected FK graph)
-function getComponents(schema: Schema): string[][] {
-  const adj = new Map<string, Set<string>>()
-  schema.tables.forEach(t => adj.set(t.name, new Set()))
-
-  for (const table of schema.tables) {
-    for (const col of table.columns) {
-      if (!col.foreignKey) continue
-      const target = col.foreignKey.table
-      if (!adj.has(target)) continue
-      adj.get(table.name)!.add(target)
-      adj.get(target)!.add(table.name)
-    }
-  }
-
-  const visited = new Set<string>()
-  const components: string[][] = []
-
-  for (const table of schema.tables) {
-    if (visited.has(table.name)) continue
-    const group: string[] = []
-    const stack = [table.name]
-    while (stack.length) {
-      const node = stack.pop()!
-      if (visited.has(node)) continue
-      visited.add(node)
-      group.push(node)
-      adj.get(node)?.forEach(n => { if (!visited.has(n)) stack.push(n) })
-    }
-    components.push(group)
-  }
-
-  // Sort: largest component first
-  return components.sort((a, b) => b.length - a.length)
 }
 
 // Layout one component with dagre TB

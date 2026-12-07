@@ -8,7 +8,7 @@ import {
 import { HighlightCtx } from '../../contexts/highlight'
 import { EdgeHoverCtx } from '../../contexts/edgeHover'
 import { ThemeCtx } from '../../contexts/theme'
-import { pointsToPath, pathMidpoint, type Pt, type Side } from '../../utils/orthoRoute'
+import { pointsToPath, pathMidpoint, type Pt, type Side } from './orthoRoute'
 import styles from './OrthoEdge.module.css'
 
 export interface OrthoEdgeData extends Record<string, unknown> {
@@ -19,7 +19,7 @@ export interface OrthoEdgeData extends Record<string, unknown> {
   targetColor?: string
   sourceColumn?: string
   targetColumn?: string
-  // Exact anchor point + side to draw from/to, computed centrally in App.tsx
+  // Exact anchor point + side to draw from/to, computed by planRoutes
   // (pickBestSides/fanOutSideAnchors) from the two tables' current boxes —
   // not resolved from a per-column React Flow Handle position, since a
   // table now exposes one generic handle per side rather than one per
@@ -29,7 +29,7 @@ export interface OrthoEdgeData extends Record<string, unknown> {
   targetPoint?: { x: number; y: number }
   sourceSide?: Side
   targetSide?: Side
-  // The full routed polyline, also computed in App.tsx — routing has to see
+  // The full routed polyline, also computed by planRoutes — routing has to see
   // every edge at once to keep two different routes from being drawn along
   // the same line (see spreadOverlappingSegments). Absent only when no clear
   // route was found, which falls back to a plain stepped path below.
@@ -86,7 +86,7 @@ export function OrthoEdge({
     ? (source === hl.focusTable ? sourceColor : targetColor) ?? color
     : color
 
-  // The actual draw points/sides: App.tsx computes these centrally (picking
+  // The actual draw points/sides: planRoutes computes these centrally (picking
   // whichever of the 4 sides per table is closest, then fanning out
   // multiple edges sharing a side) and hands them down via data — the props
   // React Flow derives from the generic per-side Handle are only a
@@ -96,7 +96,7 @@ export function OrthoEdge({
   const startSide = (sourceSide ?? sourcePosition) as Side
   const endSide = (targetSide ?? targetPosition) as Side
 
-  // The route itself is computed centrally (App.tsx) so it can be kept clear
+  // The route itself is computed centrally by planRoutes so it can be kept clear
   // of the OTHER edges' routes, not just of the tables. A plain stepped path
   // stands in when no clear route was found.
   const [fallbackPath, fbLabelX, fbLabelY] = getSmoothStepPath({
