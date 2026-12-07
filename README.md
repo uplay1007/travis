@@ -1,6 +1,6 @@
 # TraVis
 
-[Open TraVis in your browser](https://travis-db.vercel.app/)
+[Open TraVis in your browser](https://uplay1007.github.io/travis/)
 
 TraVis is a browser-based editor for relational database schemas. It supports designing a model from scratch and inspecting an existing schema before changing it or writing queries. The diagram shows each table's columns and keys, with lines representing foreign-key relationships.
 
@@ -23,13 +23,17 @@ Open the local address printed by Vite. Run `npm run build` to type-check the pr
 
 Choose **Create a schema** to start with an empty canvas, then use **New Table** to define the first table. Choose **Open a schema** to browse for a file or drop it onto the card. TraVis arranges the imported tables automatically when the file has no saved positions.
 
+To try the editor with a populated schema, choose **Library**, **School**, **Online store**, or **Extra Large**. Extra Large models a marketplace with 70 tables, 97 foreign keys and 10 named layouts covering areas such as inventory, support and loyalty.
+
 ![TraVis start screen with options to create a schema or open an existing file](screenshots/start-screen.png)
 
 ## Explore and edit a schema
 
-Click a table to highlight its direct foreign-key neighbours. Hover over a relationship to see the two columns that participate in it. Use **Organize** to run the automatic layout again after changes, or drag cards into place manually.
+Click a table to highlight its direct foreign-key neighbours. Hover over a relationship to see the two columns that participate in it. Drag cards to adjust their positions, or click **Organize** to arrange the visible tables by dependency. On large diagrams, tall columns can wrap to fit the proportions of the canvas. The arrow beside **Organize** also offers arrangements around a chosen table or by table type.
 
-Choose **Full** to see every column, **Compact** to show primary and foreign keys, or **Collapsed** to work at the table level. **Groups** and **Types** filter the canvas by tag and table role. A named layout can show a subset of the schema and keep its own positions and detail level. For example, a fulfillment layout can include orders, shipments and warehouses while the full model stays available under **All tables**.
+Choose **Extended** to read column comments, **Full** to see every column, **Compact** to show primary and foreign keys, or **Collapsed** to work at the table level. **Groups** and **Types** filter the canvas by tag and table role. A named layout can show a subset of the schema and keep its own positions and detail level. For example, a fulfillment layout can include orders, shipments and warehouses while the full model stays available under **All tables**.
+
+To expand a named layout, select one table and click **Add table**. Direct foreign-key neighbours appear first under **Related to**. Search covers both the related and remaining tables.
 
 Use the table form to edit columns, keys and relationships. The **Schema** button opens a text editor alongside the canvas. It uses a schema DSL with separate blocks for tables, relationships and layout positions. Valid edits update the diagram. The editor marks errors while the canvas continues to show the last valid model.
 
@@ -73,6 +77,8 @@ TraVis restores the current session from browser storage. **Save** adds or updat
 ## Implementation
 
 The application is built with React, TypeScript and Vite. React Flow renders the canvas, ELK calculates automatic table positions, and CodeMirror provides the DSL editor. Parsing, editing and export run in the browser.
+
+Schema conversion starts in [schemaToFlow.ts](src/diagram/schemaToFlow.ts). The [layout modules](src/diagram/layout) calculate table positions. The [edge modules](src/diagram/edges) choose connection points, route lines around cards and render them as SVG.
 
 ## Author and credits
 

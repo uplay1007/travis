@@ -35,6 +35,7 @@ import { OrthoEdge } from './diagram/edges/OrthoEdge'
 import { useRoutedEdges } from './diagram/edges/useRoutedEdges'
 import { placeAddedTables, placeNewTable } from './diagram/layout/placeTables'
 import { computeELKLayout } from './diagram/layout/elkLayout'
+import { layoutBounds } from './diagram/layout/layoutBounds'
 import { organizeTables, type OrganizeMode } from './diagram/layout/organizeTables'
 import { resolveOverlaps, type Rect } from './diagram/layout/separateNodes'
 import { TableEditor } from './components/editor/TableEditor'
@@ -243,6 +244,7 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([])
   const nodesRef = useRef<Node[]>([])
   useEffect(() => { nodesRef.current = nodes }, [nodes])
+  const canvasAreaRef = useRef<HTMLDivElement>(null)
   const rfInstanceRef = useRef<ReactFlowInstance<any, any> | null>(null)
   const pendingNewTableFit = useRef<{ tableId: string; neighborId: string } | null>(null)
 
@@ -747,7 +749,9 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
     setLayouting(true)
     try {
       const sizes = new Map(visibleTables.map(t => [t.name, sizeOf(t.name)]))
-      const positions = await organizeTables(visibleTables, sizes, mode, center)
+      const canvas = canvasAreaRef.current
+      const aspectRatio = canvas?.clientHeight ? canvas.clientWidth / canvas.clientHeight : undefined
+      const positions = await organizeTables(visibleTables, sizes, mode, center, aspectRatio)
       if (request !== layoutRequest.current || layoutScope !== currentLayoutScope.current ||
           validation !== dslStatusRef.current || schema !== schemaRef.current) return
       for (const name of pendingTableNames(pendingDeletionsRef.current, activeLayoutId)) {
@@ -763,10 +767,11 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
       // so it can't be left to the 1s drag-debounced autosave: a reload before
       // that timer fires would silently revert to the pre-Organize positions
       persistSession(serializeSchema(schema))
-      // re-frame the camera on the freshly arranged tables
+      // Fit the computed geometry directly: React Flow may still have the previous positions.
+      const bounds = layoutBounds(positions, sizes)
       requestAnimationFrame(() => {
-        if (layoutScope === currentLayoutScope.current) {
-          void rfInstanceRef.current?.fitView({ nodes: visibleTables.map(t => ({ id: t.name })), padding: 0.2, duration: 400 })
+        if (layoutScope === currentLayoutScope.current && bounds.width && bounds.height) {
+          void rfInstanceRef.current?.fitBounds(bounds, { padding: 0.2, duration: 400 })
         }
       })
     } catch (err) {
@@ -1790,7 +1795,7 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
                 onDelete={handleDelete}
               />
             )}
-            <div className={appStyles.canvasArea}>
+            <div ref={canvasAreaRef} className={appStyles.canvasArea}>
               {/* Top-left selection/layout actions row: Create-layout or Add-table,
                   plus Hide/Show/Delete-from-layout when applicable. All the same
                   row so they don't stack into separate absolute-positioned FABs. */}

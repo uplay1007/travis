@@ -2,6 +2,7 @@ import type { Layout, Table } from '../../types/schema'
 import { TABLE_TYPES } from '../../utils/tableTypes'
 import { neighborsOf } from '../tableGraph'
 import { COMPONENT_GAP_X } from '../spacing'
+import { compactDependencies } from './compactDependencies'
 import { computeELKLayout } from './elkLayout'
 
 type NodePositions = Layout['positions']
@@ -108,10 +109,11 @@ function placeRadially(tables: Table[], sizes: Map<string, CardSize>, center: st
   return positions
 }
 
-export async function organizeTables(tables: Table[], sizes: Map<string, CardSize>, mode: OrganizeMode, center?: string) {
+export async function organizeTables(tables: Table[], sizes: Map<string, CardSize>, mode: OrganizeMode, center?: string, aspectRatio?: number) {
   if (mode === 'types') return placeTypeLanes(tables, sizes)
   if (mode === 'radial' && center && sizes.has(center)) return placeRadially(tables, sizes, center)
   const heights = Object.fromEntries([...sizes].map(([name, size]) => [name, size.height]))
   const widths = Object.fromEntries([...sizes].map(([name, size]) => [name, size.width]))
-  return (await computeELKLayout({ tables }, heights, undefined, widths)).positions
+  const { positions } = await computeELKLayout({ tables }, heights, undefined, widths)
+  return aspectRatio ? compactDependencies(positions, sizes, aspectRatio) : positions
 }
