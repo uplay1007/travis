@@ -19,8 +19,9 @@ import {
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 
-import type { Schema, Table, Column, Layout, TableType } from './types/schema'
-import { computeLayout } from './utils/layout'
+import type { Schema, Table, Layout, TableType } from './types/schema'
+import { exclusiveNeighbors, fkNeighborhood } from './diagram/tableGraph'
+import { schemaToFlow } from './diagram/schemaToFlow'
 import { tableAccent } from './utils/colors'
 import {
   saveCurrentSession, loadCurrentSession, clearCurrentSession, saveDB, getSaves,
@@ -30,11 +31,12 @@ import { HighlightCtx, type HighlightCtxValue, type TableSelectionGesture } from
 import { EdgeHoverCtx, type EdgeEndpoint } from './contexts/edgeHover'
 import { ViewModeCtx, type ViewMode, type ViewModeCtxValue } from './contexts/viewMode'
 import { ThemeCtx } from './contexts/theme'
-import { OrthoEdge, type OrthoEdgeData } from './components/canvas/OrthoEdge'
-import { planRoutes, SIDE_GAP_CLEARANCE, type RoutingPlan } from './utils/edgeRouting'
-import type { Rect as TableRect } from './utils/orthoRoute'
-import { computeELKLayout, organizeTables, type OrganizeMode } from './services/layoutService'
-import { resolveOverlaps, type Rect } from './utils/separateNodes'
+import { OrthoEdge } from './diagram/edges/OrthoEdge'
+import { useRoutedEdges } from './diagram/edges/useRoutedEdges'
+import { placeAddedTables, placeNewTable } from './diagram/layout/placeTables'
+import { computeELKLayout } from './diagram/layout/elkLayout'
+import { organizeTables, type OrganizeMode } from './diagram/layout/organizeTables'
+import { resolveOverlaps, type Rect } from './diagram/layout/separateNodes'
 import { TableEditor } from './components/editor/TableEditor'
 import { Sidebar } from './components/shell/Sidebar'
 import { SchemaEditor, type DSLDraftStatus } from './components/editor/SchemaEditor'
@@ -102,59 +104,6 @@ function NodesInitializedFitView({ rfRef }: {
   return null
 }
 
-function getRelType(table: Table, col: Column): '1:1' | '1:N' | 'N:M' {
-  // A single-column primary key is unique. In a junction table, each
-  // member of a composite primary key can repeat independently.
-  if (col.unique) return '1:1'
-  if (col.primaryKey) {
-    return table.columns.some(column => column !== col && column.primaryKey) ? '1:N' : '1:1'
-  }
-  const fkCols = table.columns.filter(c => c.foreignKey)
-  if (fkCols.length >= 2 && fkCols.length >= table.columns.length - 1) return 'N:M'
-  return '1:N'
-}
-
-// Tables whose entire FK-neighborhood (both directions) is just `focus` —
-// i.e. connected only to the focused table and to nothing else. Scoped to
-// `visibleTables`: a relation to a table outside that set (e.g. hidden by
-// the active layout or tag filter) doesn't count against exclusivity —
-// exclusivity reflects what's physically on screen, not the full schema.
-function exclusiveNeighbors(visibleTables: Table[], focus: string): string[] {
-  const visibleNames = new Set(visibleTables.map(t => t.name))
-  const result: string[] = []
-  for (const t of visibleTables) {
-    if (t.name === focus) continue
-    const partners = new Set<string>()
-    for (const col of t.columns) {
-      if (col.foreignKey && col.foreignKey.table !== t.name && visibleNames.has(col.foreignKey.table)) {
-        partners.add(col.foreignKey.table)
-      }
-    }
-    for (const other of visibleTables) {
-      if (other.name === t.name) continue
-      for (const col of other.columns) {
-        if (col.foreignKey?.table === t.name) partners.add(other.name)
-      }
-    }
-    if (partners.has(focus) && [...partners].every(p => p === focus)) result.push(t.name)
-  }
-  return result
-}
-
-// The set lit by a plain click: the focused table plus every table joined to it
-// by a foreign key in either direction.
-function fkNeighborhood(tables: Table[], focus: string): Set<string> {
-  const set = new Set<string>([focus])
-  for (const t of tables) {
-    for (const col of t.columns) {
-      if (!col.foreignKey) continue
-      if (t.name === focus) set.add(col.foreignKey.table)
-      if (col.foreignKey.table === focus) set.add(t.name)
-    }
-  }
-  return set
-}
-
 // "Added to Layout 2: users, products и 10 др." — list up to CAP names, then a
 // spillover tail, keeping the toast within a few lines.
 function addedToLayoutMsg(layoutName: string, names: string[], lang: Lang): string {
@@ -193,71 +142,6 @@ function useCloseOnOutsideClick(
     document.addEventListener('mousedown', handler)
     return () => document.removeEventListener('mousedown', handler)
   }, [open, ref, close])
-}
-
-function schemaToFlow(
-  schema: Schema,
-  onEdit: (t: Table) => void,
-  savedPositions?: Record<string, { x: number; y: number }>,
-  existingNodes?: Node[]
-): { nodes: Node[]; edges: Edge[] } {
-  const existingMap = Object.fromEntries((existingNodes ?? []).map(n => [n.id, n.position]))
-
-  const tablesNeedingLayout = schema.tables.filter(t =>
-    !existingMap[t.name] && !savedPositions?.[t.name]
-  )
-  const layoutMap = tablesNeedingLayout.length > 0
-    ? Object.fromEntries(
-        computeLayout({ tables: tablesNeedingLayout })
-          .map(p => [p.id, { x: p.x, y: p.y }])
-      )
-    : {}
-
-  const nodes: Node[] = schema.tables.map(table => ({
-    id: table.name,
-    type: 'table',
-    position:
-      existingMap[table.name] ??
-      savedPositions?.[table.name] ??
-      layoutMap[table.name] ??
-      { x: 0, y: 0 },
-    data: { table, onEdit } satisfies TableNodeData,
-  }))
-
-  const tableMap = new Map(schema.tables.map(t => [t.name, t]))
-  const edges: Edge[] = []
-  const seen = new Set<string>()
-  for (const table of schema.tables) {
-    for (const col of table.columns) {
-      if (!col.foreignKey) continue
-      const target = col.foreignKey.table
-      if (target === table.name) continue
-      const targetTable = tableMap.get(target)
-      if (!targetTable) continue
-      const key = `${table.name}-${target}-${col.name}`
-      if (seen.has(key)) continue
-      seen.add(key)
-      edges.push({
-        id: key, source: table.name, target,
-        type: 'fk',
-        // placeholder side — displayEdges overrides this per-edge once node
-        // geometry is available, based on the two tables' actual positions
-        // (see pickBestSides/fanOutSideAnchors).
-        sourceHandle: 'right',
-        targetHandle: 'left',
-        data: {
-          label: `${col.name} → ${col.foreignKey.column}`,
-          color: '#4b5563',
-          relType: getRelType(table, col),
-          sourceColor: tableAccent(table),
-          targetColor: tableAccent(targetTable),
-          sourceColumn: col.name,
-          targetColumn: col.foreignKey.column,
-        } satisfies OrthoEdgeData,
-      })
-    }
-  }
-  return { nodes, edges }
 }
 
 type EditorState = null | 'new' | string
@@ -608,44 +492,7 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
   currentLayoutScope.current = layoutScope
   const layoutRequest = useRef(0)
 
-  const lastPlan = useRef<RoutingPlan>()
-  const routing = useMemo(() => {
-    let visibleEdges = edges
-    if (scopedVisibleNames) {
-      visibleEdges = visibleEdges.filter(e => scopedVisibleNames.has(e.source) && scopedVisibleNames.has(e.target))
-    }
-    if (hiddenNames.size > 0) {
-      visibleEdges = visibleEdges.filter(e => !hiddenNames.has(e.source) && !hiddenNames.has(e.target))
-    }
-
-    const rects = new Map<string, TableRect>()
-    for (const n of displayNodes) {
-      if (!n.hidden) rects.set(n.id, { ...n.position, ...sizeOf(n.id) })
-    }
-    const plan = planRoutes(visibleEdges, rects, displayNodes.some(n => n.dragging), lastPlan.current)
-    const routedEdges = visibleEdges.map(e => {
-      const a = plan.anchors.get(e.id)
-      if (!a) return e
-      return {
-        ...e,
-        sourceHandle: a.sourceSide,
-        targetHandle: a.targetSide,
-        data: {
-          ...(e.data as OrthoEdgeData),
-          sourcePoint: a.sourcePoint,
-          targetPoint: a.targetPoint,
-          sourceSide: a.sourceSide,
-          targetSide: a.targetSide,
-          points: plan.paths.get(e.id),
-        } satisfies OrthoEdgeData,
-      }
-    })
-    return { plan, routedEdges }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- sizesVersion stands in for sizesRef
-  }, [edges, scopedVisibleNames, hiddenNames, displayNodes, sizeOf, sizesVersion])
-
-  useEffect(() => { lastPlan.current = routing.plan }, [routing])
-  const displayEdges = routing.routedEdges
+  const displayEdges = useRoutedEdges(edges, displayNodes, sizeOf, sizesVersion)
 
   // Reflect React Flow's marquee and native single selection in the canvas UI.
   // Modifier clicks update the app's selection through handleTableClick.
@@ -1122,37 +969,7 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
     if (validation !== dslStatusRef.current || schema !== schemaRef.current) return
 
     const existingPos = layoutPosRef.current[target.id] ?? {}
-    let maxX = 0, minY = 0, any = false
-    for (const name of target.tables) {
-      const p = existingPos[name]
-      if (!p) continue
-      const w = sizeOf(name).width
-      maxX = any ? Math.max(maxX, p.x + w) : p.x + w
-      minY = any ? Math.min(minY, p.y) : p.y
-      any = true
-    }
-    const offsetX = any ? maxX + 200 : 0
-    const offsetY = any ? minY : 0
-
-    const rects = new Map<string, Rect>()
-    for (const name of target.tables) {
-      const p = existingPos[name]
-      if (!p) continue
-      const s = sizeOf(name)
-      rects.set(name, { x: p.x, y: p.y, w: s.width, h: s.height })
-    }
-    for (const name of newNames) {
-      const p = newPositions[name]
-      if (!p) continue
-      rects.set(name, { x: p.x + offsetX, y: p.y + offsetY, w: 280, h: heights[name] ?? 160 })
-    }
-
-    const resolved = resolveOverlaps(rects, new Set(target.tables))
-    const posMap = { ...existingPos }
-    for (const name of newNames) {
-      const p = resolved.get(name)
-      if (p) posMap[name] = p
-    }
+    const posMap = placeAddedTables(target.tables, existingPos, newPositions, newNames, heights, sizeOf)
     setLayoutPositions(target.id, posMap)
 
     setSchema({
@@ -1500,22 +1317,12 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
     let positions = masterPositionsRef.current
     if (originalName === null) {
       newTables = [...schema.tables, updated]
-      positions = { ...positions }
-      let rightmost: { id: string; right: number; y: number } | undefined
-      for (const node of nodesRef.current) {
-        const position = positions[node.id] ?? node.position
-        positions[node.id] = position
-        const right = position.x + sizeOf(node.id).width
-        if (!rightmost || right > rightmost.right) rightmost = { id: node.id, right, y: position.y }
-      }
-      // Assign a position before schemaToFlow lays out the new table by itself.
-      positions[updated.name] = rightmost
-        ? { x: rightmost.right + SIDE_GAP_CLEARANCE, y: rightmost.y }
-        : { x: 0, y: 0 }
+      const placement = placeNewTable(updated.name, positions, nodesRef.current, sizeOf)
+      positions = placement.positions
       const visibleInMainView = !scopedVisibleNames && !hiddenNames.has(updated.name) &&
         (activeTypeFilter.size === 0 || (updated.type && activeTypeFilter.has(updated.type)))
-      if (rightmost && visibleInMainView) {
-        pendingNewTableFit.current = { tableId: updated.name, neighborId: rightmost.id }
+      if (placement.neighborId !== undefined && visibleInMainView) {
+        pendingNewTableFit.current = { tableId: updated.name, neighborId: placement.neighborId }
       }
     } else {
       const oldName = originalName

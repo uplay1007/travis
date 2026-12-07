@@ -1,15 +1,9 @@
+import { SIDE_GAP_CLEARANCE } from '../spacing'
 import { routeOrtho, segHitsRect, spreadOverlappingSegments, type Pt, type Rect as TableRect, type Side } from './orthoRoute'
 
 interface Connection { id: string; source: string; target: string }
 type AnchorKey = 'sourcePoint' | 'targetPoint'
 interface Slot { edgeId: string; end: 'source' | 'target'; otherMid: Pt }
-
-// Below this gap, routeOrtho's obstacle clearance (MARGIN=14 each side,
-// ESCAPE=60 outer ring — see utils/orthoRoute.ts) doesn't leave a clean
-// corridor between the two tables, so a route facing straight across that
-// gap ends up hugging one of their borders instead of passing cleanly
-// between them.
-export const SIDE_GAP_CLEARANCE = 60
 
 const SIDES: readonly Side[] = ['top', 'bottom', 'left', 'right']
 
