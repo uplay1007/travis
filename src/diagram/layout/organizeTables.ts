@@ -115,5 +115,5 @@ export async function organizeTables(tables: Table[], sizes: Map<string, CardSiz
   const heights = Object.fromEntries([...sizes].map(([name, size]) => [name, size.height]))
   const widths = Object.fromEntries([...sizes].map(([name, size]) => [name, size.width]))
   const { positions } = await computeELKLayout({ tables }, heights, undefined, widths)
-  return aspectRatio ? compactDependencies(positions, sizes, aspectRatio) : positions
+  return aspectRatio ? compactDependencies(tables, positions, sizes, aspectRatio) : positions
 }
