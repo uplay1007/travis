@@ -190,7 +190,7 @@ export const TableNode = memo(({ data }: NodeProps) => {
       return
     }
     const previous = relatedTarget instanceof Element ? relatedTarget : null
-    if (!currentTarget.contains(previous) || previous?.closest('[data-column-comment]')) tip.show(1500)
+    if (!currentTarget.contains(previous) || previous?.closest('[data-column-comment]')) tip.show(500)
   }
 
   const leaveTable = () => {
