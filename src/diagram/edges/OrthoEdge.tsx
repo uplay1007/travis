@@ -8,7 +8,7 @@ import {
 import { HighlightCtx } from '../../contexts/highlight'
 import { EdgeHoverCtx } from '../../contexts/edgeHover'
 import { ThemeCtx } from '../../contexts/theme'
-import { pointsToPath, pathMidpoint, type Pt, type Side } from './orthoRoute'
+import { pathMidpoint, type Pt, type Side } from './orthoRoute'
 import styles from './OrthoEdge.module.css'
 
 export interface OrthoEdgeData extends Record<string, unknown> {
@@ -31,8 +31,9 @@ export interface OrthoEdgeData extends Record<string, unknown> {
   targetSide?: Side
   // The full routed polyline, also computed by planRoutes — routing has to see
   // every edge at once to keep two different routes from being drawn along
-  // the same line (see spreadOverlappingSegments). Absent only when no clear
+  // the same line (see spaceParallelRuns). Absent only when no clear
   // route was found, which falls back to a plain stepped path below.
+  path?: string
   points?: Pt[]
 }
 
@@ -53,7 +54,7 @@ export function OrthoEdge({
   const [hovered, setHovered] = useState(false)
   const {
     label, color, relType, sourceColor, targetColor, sourceColumn, targetColumn,
-    sourcePoint, targetPoint, sourceSide, targetSide, points,
+    sourcePoint, targetPoint, sourceSide, targetSide, points, path,
   } = (data ?? {}) as OrthoEdgeData
   const hl = useContext(HighlightCtx)
   const edgeHover = useContext(EdgeHoverCtx)
@@ -105,7 +106,7 @@ export function OrthoEdge({
     borderRadius: 0,
   })
   const mid = points ? pathMidpoint(points) : null
-  const edgePath = points ? pointsToPath(points) : fallbackPath
+  const edgePath = path ?? fallbackPath
   const labelX = mid ? mid.x : fbLabelX
   const labelY = mid ? mid.y : fbLabelY
 

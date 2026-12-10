@@ -51,13 +51,30 @@ export function segHitsRect(a: Pt, b: Pt, r: Rect): boolean {
   return lo < ry2 && hi > r.y
 }
 
+// Keep the exact stub coordinates in the search grid, even for narrow gaps.
 function uniqSorted(values: number[]): number[] {
-  const sorted = [...values].sort((a, b) => a - b)
-  const out: number[] = []
-  for (const v of sorted) {
-    if (out.length === 0 || Math.abs(v - out[out.length - 1]) > 1) out.push(v)
+  return [...new Set(values)].sort((a, b) => a - b)
+}
+
+function exitStub(point: Pt, side: Side, cards: Rect[]): Pt {
+  const d = sideDir(side)
+  let length = STUB
+  for (const r of cards) {
+    let gap: number
+    if (d.x) {
+      if (point.y <= r.y || point.y >= r.y + r.height) continue
+      gap = d.x > 0 ? r.x - point.x : point.x - (r.x + r.width)
+    } else {
+      if (point.x <= r.x || point.x >= r.x + r.width) continue
+      gap = d.y > 0 ? r.y - point.y : point.y - (r.y + r.height)
+    }
+    if (gap >= 0) length = Math.min(length, gap / 2)
   }
-  return out
+  return { x: point.x + d.x * length, y: point.y + d.y * length }
+}
+
+function distanceToRect(p: Pt, r: Rect) {
+  return Math.max(0, r.x - p.x, p.x - r.x - r.width, r.y - p.y, p.y - r.y - r.height)
 }
 
 // minimal binary heap over [cost, state] pairs
@@ -112,21 +129,41 @@ export function routeOrtho(
   targetSide: Side,
   obstacles: Rect[],
 ): Pt[] | null {
-  const sDir = sideDir(sourceSide)
-  const tDir = sideDir(targetSide)
-  const sStub: Pt = { x: source.x + sDir.x * STUB, y: source.y + sDir.y * STUB }
-  const tStub: Pt = { x: target.x + tDir.x * STUB, y: target.y + tDir.y * STUB }
-
-  // only obstacles near the two endpoints can influence the route
+  const sStub = exitStub(source, sourceSide, obstacles)
+  const tStub = exitStub(target, targetSide, obstacles)
   const boxX1 = Math.min(sStub.x, tStub.x) - ESCAPE * 3
   const boxX2 = Math.max(sStub.x, tStub.x) + ESCAPE * 3
   const boxY1 = Math.min(sStub.y, tStub.y) - ESCAPE * 3
   const boxY2 = Math.max(sStub.y, tStub.y) + ESCAPE * 3
-  const near = obstacles
-    .filter(o => o.x < boxX2 && o.x + o.width > boxX1 && o.y < boxY2 && o.y + o.height > boxY1)
-    .slice(0, MAX_OBSTACLES)
-    .map(o => ({ x: o.x - MARGIN, y: o.y - MARGIN, width: o.width + 2 * MARGIN, height: o.height + 2 * MARGIN }))
+  const local = obstacles.filter(r =>
+    r.x - MARGIN < boxX2 && r.x + r.width + MARGIN > boxX1 &&
+    r.y - MARGIN < boxY2 && r.y + r.height + MARGIN > boxY1
+  ).slice(0, MAX_OBSTACLES)
 
+  // A detour can meet a card outside the initial window or the obstacle cap.
+  // Add only the missed blockers to the grid. Retry with less clearance if
+  // inflated boxes have closed a real corridor between non-overlapping cards.
+  const active = new Set(local)
+  for (const margin of [MARGIN, 2, 0]) {
+    while (true) {
+      const inflated = [...active].map(r => {
+        const pad = Math.min(margin, distanceToRect(sStub, r), distanceToRect(tStub, r))
+        return { x: r.x - pad, y: r.y - pad, width: r.width + 2 * pad, height: r.height + 2 * pad }
+      })
+      const path = searchGrid(source, sourceSide, sStub, target, targetSide, tStub, inflated)
+      if (!path) break
+      const blockers = obstacles.filter(r => path.some((p, i) => i > 0 && segHitsRect(path[i - 1], p, r)))
+      if (!blockers.length) return path
+      if (blockers.every(r => active.has(r))) break
+      for (const r of blockers) active.add(r)
+    }
+  }
+  return null
+}
+
+function searchGrid(source: Pt, sourceSide: Side, sStub: Pt, target: Pt, targetSide: Side, tStub: Pt, near: Rect[]): Pt[] | null {
+  const sDir = sideDir(sourceSide)
+  const tDir = sideDir(targetSide)
   const xsRaw = [sStub.x, tStub.x]
   const ysRaw = [sStub.y, tStub.y]
   for (const o of near) {
@@ -189,6 +226,7 @@ export function routeOrtho(
 
   while (heap.size > 0) {
     const { cost, state } = heap.pop()
+    if (cost >= bestGoalCost) break
     if (cost > dist[state]) continue
     const dir = state % 4
     const cell = (state - dir) / 4
@@ -238,11 +276,11 @@ export function routeOrtho(
   const out: Pt[] = []
   for (const p of pts) {
     const n = out.length
-    if (n > 0 && Math.abs(out[n - 1].x - p.x) < 0.5 && Math.abs(out[n - 1].y - p.y) < 0.5) continue
+    if (n > 0 && out[n - 1].x === p.x && out[n - 1].y === p.y) continue
     if (n >= 2) {
       const a = out[n - 2], b = out[n - 1]
-      const collinearX = Math.abs(a.x - b.x) < 0.5 && Math.abs(b.x - p.x) < 0.5
-      const collinearY = Math.abs(a.y - b.y) < 0.5 && Math.abs(b.y - p.y) < 0.5
+      const collinearX = a.x === b.x && b.x === p.x
+      const collinearY = a.y === b.y && b.y === p.y
       if (collinearX || collinearY) { out[n - 1] = p; continue }
     }
     out.push(p)
@@ -250,88 +288,20 @@ export function routeOrtho(
   return out
 }
 
-// Nudging a segment sideways eats into the MARGIN (14px) clearance routeOrtho
-// keeps around every table, so the total offset is capped well below it.
-const MAX_SEGMENT_OFFSET = 12
-
-/**
- * Nudges apart route segments from DIFFERENT edges that would otherwise be
- * drawn on top of each other — two parallel lines running along the exact
- * same coordinate read as one line, hiding a relationship entirely.
- *
- * Only interior segments move: the first and last of each route stay put so
- * the line still meets its table-side anchor dot. Shifting a segment moves
- * the corners it shares with its (perpendicular) neighbours, which just makes
- * those neighbours a little longer or shorter — the route stays orthogonal.
- *
- * Takes every visible edge's route at once, since overlap is a property of a
- * pair of routes, not of either one alone. Returns fresh point arrays.
- */
-export function spreadOverlappingSegments(routes: Map<string, Pt[]>, spread = 5): Map<string, Pt[]> {
-  const out = new Map<string, Pt[]>()
-  for (const [id, pts] of routes) out.set(id, pts.map(p => ({ ...p })))
-
-  interface Seg { id: string; i: number; vertical: boolean; fixed: number; lo: number; hi: number }
-  const segs: Seg[] = []
-  for (const [id, pts] of out) {
-    for (let i = 1; i <= pts.length - 3; i++) {
-      const a = pts[i], b = pts[i + 1]
-      const vertical = Math.abs(a.x - b.x) < 0.5
-      const lo = vertical ? Math.min(a.y, b.y) : Math.min(a.x, b.x)
-      const hi = vertical ? Math.max(a.y, b.y) : Math.max(a.x, b.x)
-      if (hi - lo < 1) continue // degenerate corner, nothing to spread
-      segs.push({ id, i, vertical, fixed: vertical ? a.x : a.y, lo, hi })
-    }
-  }
-
-  for (const vertical of [true, false]) {
-    // segments sharing a line (same orientation, near-identical fixed coord)
-    const line = segs.filter(s => s.vertical === vertical).sort((a, b) => a.fixed - b.fixed || a.lo - b.lo)
-    let i = 0
-    while (i < line.length) {
-      let j = i + 1
-      while (j < line.length && line[j].fixed - line[i].fixed <= spread) j++
-      // ...then, within that line, the runs whose spans actually touch
-      const onLine = line.slice(i, j).sort((a, b) => a.lo - b.lo)
-      let k = 0
-      while (k < onLine.length) {
-        let end = k + 1
-        let maxHi = onLine[k].hi
-        while (end < onLine.length && onLine[end].lo < maxHi) {
-          maxHi = Math.max(maxHi, onLine[end].hi)
-          end++
-        }
-        const cluster = onLine.slice(k, end)
-        if (cluster.length > 1) {
-          // stable order so the same pair always separates the same way
-          // instead of swapping sides between renders
-          cluster.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : a.i - b.i))
-          cluster.forEach((s, idx) => {
-            const raw = (idx - (cluster.length - 1) / 2) * spread
-            const delta = Math.max(-MAX_SEGMENT_OFFSET, Math.min(MAX_SEGMENT_OFFSET, raw))
-            if (delta === 0) return
-            const pts = out.get(s.id)!
-            if (s.vertical) { pts[s.i].x += delta; pts[s.i + 1].x += delta }
-            else { pts[s.i].y += delta; pts[s.i + 1].y += delta }
-          })
-        }
-        k = end
-      }
-      i = j
-    }
-  }
-  return out
-}
-
 /** Polyline -> SVG path with softly rounded corners. */
-export function pointsToPath(pts: Pt[], radius = 8): string {
+export function pointsToPath(pts: Pt[], radius = 8, obstacles: readonly Rect[] = []): string {
   if (pts.length < 2) return ''
   let d = `M ${pts[0].x},${pts[0].y}`
   for (let i = 1; i < pts.length - 1; i++) {
     const prev = pts[i - 1], cur = pts[i], next = pts[i + 1]
     const inLen = Math.abs(cur.x - prev.x) + Math.abs(cur.y - prev.y)
     const outLen = Math.abs(next.x - cur.x) + Math.abs(next.y - cur.y)
-    const r = Math.min(radius, inLen / 2, outLen / 2)
+    let r = Math.min(radius, inLen / 2, outLen / 2)
+    // The rounded turn stays inside a square of radius r around the bend.
+    for (const card of obstacles) {
+      r = Math.min(r, distanceToRect(cur, card))
+      if (r < 0.5) break
+    }
     if (r < 0.5) { d += ` L ${cur.x},${cur.y}`; continue }
     const inDir = { x: Math.sign(cur.x - prev.x), y: Math.sign(cur.y - prev.y) }
     const outDir = { x: Math.sign(next.x - cur.x), y: Math.sign(next.y - cur.y) }
