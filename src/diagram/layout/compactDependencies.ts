@@ -1,11 +1,11 @@
 import type { Layout, Table } from '../../types/schema'
-import { getComponents, neighborsOf } from '../tableGraph'
+import { getComponents } from '../tableGraph'
 import { COMPONENT_GAP_X } from '../spacing'
+import { clusterComponent, tableLinks, type Graph } from './tableCommunities'
 import { layoutBounds } from './layoutBounds'
 
 type Positions = Layout['positions']
 type Size = { width: number; height: number }
-type Graph = Map<string, Map<string, number>>
 const GAP = 72
 
 function placeComponent(names: string[], seed: Positions, sizes: Map<string, Size>,
@@ -81,41 +81,6 @@ function placeComponent(names: string[], seed: Positions, sizes: Map<string, Siz
   return Object.fromEntries(cards.map((name, i) => [name, { x: xs[col(i)], y: ys[row(i)] }]))
 }
 
-// Greedy modularity merging: an FK to a widely used table is weaker evidence
-// for grouping than the same FK between two otherwise close-knit groups.
-function clusterComponent(names: string[], neighbors: Graph) {
-  const members = new Map(names.map(name => [name, [name]]))
-  const links: Graph = new Map(names.map(name => [name, new Map(neighbors.get(name))]))
-  const degrees = new Map(names.map(name => [name, links.get(name)!.size]))
-  const totalDegree = [...degrees.values()].reduce((a, b) => a + b, 0)
-  while (true) {
-    let bestGain = 0
-    let pair: [string, string] | undefined
-    for (const [a, others] of links) {
-      for (const [b, weight] of others) {
-        if (a >= b) continue
-        const gain = weight - degrees.get(a)! * degrees.get(b)! / totalDegree
-        if (gain > bestGain) { bestGain = gain; pair = [a, b] }
-      }
-    }
-    if (!pair) break
-    const [a, b] = pair
-    const group = links.get(a)!
-    for (const [other, weight] of links.get(b)!) {
-      links.get(other)!.delete(b)
-      if (other === a) continue
-      const combined = (group.get(other) ?? 0) + weight
-      group.set(other, combined)
-      links.get(other)!.set(a, combined)
-    }
-    links.delete(b)
-    members.get(a)!.push(...members.get(b)!)
-    members.delete(b)
-    degrees.set(a, degrees.get(a)! + degrees.get(b)!)
-  }
-  return { members, links }
-}
-
 function placeClusters(names: string[], seed: Positions, sizes: Map<string, Size>, neighbors: Graph, aspect: number) {
   if (names.length <= 8) return placeComponent(names, seed, sizes, neighbors, aspect)
   const { members, links } = clusterComponent(names, neighbors)
@@ -142,8 +107,7 @@ function placeClusters(names: string[], seed: Positions, sizes: Map<string, Size
 }
 
 export function compactDependencies(tables: Table[], seed: Positions, sizes: Map<string, Size>, aspectRatio: number): Positions {
-  const neighbors: Graph = new Map([...neighborsOf(tables)].map(([name, adjacent]) =>
-    [name, new Map([...adjacent].map(other => [other, 1]))]))
+  const neighbors = tableLinks(tables)
   const aspect = Math.max(16 / 9, Math.min(2, aspectRatio))
   const blocks = getComponents({ tables }).map(names => {
     const positions = placeClusters(names, seed, sizes, neighbors, aspect)

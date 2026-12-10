@@ -118,8 +118,11 @@
   min-width: 0;
 }
 
-.nameField {
-  max-width: 385px;
+.tableFields {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 12px 16px;
+  align-items: start;
 }
 
 .nameField label,
@@ -131,7 +134,7 @@
   font-weight: 550;
 }
 
-.modal :is(input:not([type='checkbox']), select, .fkBtn) {
+.modal :is(input:not([type='checkbox']), textarea, select, .fkBtn) {
   width: 100%;
   min-width: 0;
   height: 36px;
@@ -143,16 +146,23 @@
   font-size: 13px;
 }
 
-.modal :is(input, select, button):focus-visible {
+.modal .tableComment {
+  height: auto;
+  min-height: 40px;
+  padding-block: 9px;
+  resize: vertical;
+}
+
+.modal :is(input, textarea, select, button):focus-visible {
   outline: 2px solid var(--editor-focus);
   outline-offset: 2px;
 }
 
-.modal :is(input:not([type='checkbox']), select):focus-visible {
+.modal :is(input:not([type='checkbox']), textarea, select):focus-visible {
   outline-offset: 0;
 }
 
-.modal :is(input:not([type='checkbox']), select):hover {
+.modal :is(input:not([type='checkbox']), textarea, select):hover {
   border-color: rgba(var(--overlay-rgb), 0.2);
 }
 
@@ -602,6 +612,12 @@
 
   .settingsGrid {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 540px) {
+  .tableFields {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

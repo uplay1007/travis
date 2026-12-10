@@ -1,5 +1,6 @@
+import { spaceParallelRuns } from './spaceParallelRuns'
 import { SIDE_GAP_CLEARANCE } from '../spacing'
-import { routeOrtho, segHitsRect, spreadOverlappingSegments, type Pt, type Rect as TableRect, type Side } from './orthoRoute'
+import { segHitsRect, routeOrtho, type Pt, type Rect as TableRect, type Side } from './orthoRoute'
 
 interface Connection { id: string; source: string; target: string }
 type AnchorKey = 'sourcePoint' | 'targetPoint'
@@ -159,17 +160,15 @@ function contacts(a: Pt[], b: Pt[]) {
   return count
 }
 
-function scorePaths(paths: Map<string, Pt[]>, obstacles: TableRect[]) {
+function scorePaths(paths: Map<string, Pt[]>) {
   const entries = [...paths]
   const conflicts = new Set<string>()
   let count = 0
   let cost = 0
-  let cardHits = 0
   for (let i = 0; i < entries.length; i++) {
     const [id, path] = entries[i]
     cost += (path.length - 2) * 60
     for (let k = 1; k < path.length; k++) {
-      if (obstacles.some(rect => segHitsRect(path[k - 1], path[k], rect))) cardHits++
       cost += Math.abs(path[k].x - path[k - 1].x) + Math.abs(path[k].y - path[k - 1].y)
     }
     for (let j = 0; j < i; j++) {
@@ -181,7 +180,73 @@ function scorePaths(paths: Map<string, Pt[]>, obstacles: TableRect[]) {
       }
     }
   }
-  return { count, cost, conflicts, cardHits }
+  return { count, cost, conflicts }
+}
+
+// Copy a neighbour's departure up to its port or first bend, then rejoin
+// the edge's own lane. Paths here run from the shared card outwards.
+function exchangeDeparture(path: Pt[], donor: Pt[], depth: number, cards: TableRect[]) {
+  if (path.length < depth + 2 || donor.length < depth + 2) return
+  const elbow = path[depth], next = path[depth + 1]
+  const axis = elbow.x === next.x ? 'y' : 'x'
+  const turn = { ...elbow, [axis]: donor[depth - 1][axis] }
+  const last = donor[depth - 1]
+  const normal = axis === 'x' ? 'y' : 'x'
+  if ((next[axis] - elbow[axis]) * (next[axis] - turn[axis]) <= 0 ||
+      (elbow[normal] - path[depth - 1][normal]) * (turn[normal] - last[normal]) <= 0) return
+  if (cards.some(r => segHitsRect(last, turn, r) || segHitsRect(turn, next, r))) return
+  const candidate = [...donor.slice(0, depth), turn, ...path.slice(depth + 1)]
+  // A return loop can cross the borrowed departure even with both cards clear.
+  for (let i = 0; i <= depth; i++) {
+    if (contacts(candidate.slice(i, i + 2), candidate.slice(i + 2))) return
+  }
+  return candidate
+}
+
+function reorderFanPorts(groups: Map<string, Slot[]>, anchors: Map<string, EdgeAnchors>,
+  paths: Map<string, Pt[]>, routes: Map<string, Pt[]>, cards: TableRect[]) {
+  const fromPort = (path: Pt[], end: Slot['end']) => end === 'source' ? path : path.slice().reverse()
+  for (const slots of groups.values()) {
+    for (let i = 0; i < slots.length; i++) {
+      const left = slots[i]
+      for (const right of slots.slice(i + 1)) {
+        if (left.edgeId === right.edgeId) continue
+        const first = paths.get(left.edgeId), second = paths.get(right.edgeId)
+        if (!first || !second) continue
+        const a = fromPort(first, left.end), b = fromPort(second, right.end)
+        if (!contacts(a.slice(0, 4), b.slice(0, 4))) continue
+        const oldContacts = contacts(a, b)
+        let bestDelta = 0
+        let best: [Pt[], Pt[]] | undefined
+        for (const depth of [1, 2]) {
+          const newA = exchangeDeparture(a, b, depth, cards), newB = exchangeDeparture(b, a, depth, cards)
+          if (!newA || !newB) continue
+          let delta = contacts(newA, newB) - oldContacts
+          if (delta >= 0) continue
+          // The two copied prefixes together are identical. Only the two
+          // rejoined segments on each edge change contacts with third parties.
+          const local = (p: Pt[]) => p.slice(depth - 1, depth + 2)
+          const aa = local(a), bb = local(b), na = local(newA), nb = local(newB)
+          for (const [id, other] of paths) {
+            if (id === left.edgeId || id === right.edgeId) continue
+            delta += contacts(na, other) + contacts(nb, other) - contacts(aa, other) - contacts(bb, other)
+          }
+          if (delta < bestDelta) {
+            bestDelta = delta
+            best = [newA, newB]
+          }
+        }
+        if (!best) continue
+        for (const [slot, outward] of [[left, best[0]], [right, best[1]]] as const) {
+          const path = fromPort(outward, slot.end)
+          paths.set(slot.edgeId, path)
+          routes.set(slot.edgeId, path)
+          const key = slot.end === 'source' ? 'sourcePoint' : 'targetPoint'
+          anchors.set(slot.edgeId, { ...anchors.get(slot.edgeId)!, [key]: outward[0] })
+        }
+      }
+    }
+  }
 }
 
 function sameRect(a: TableRect | undefined, b: TableRect) {
@@ -202,13 +267,9 @@ export function planRoutes(edges: Connection[], rects: Map<string, TableRect>, d
 
   const { anchors, groups } = fanOutSideAnchors(edges, rects)
   const routes = new Map<string, Pt[]>()
-  const obstacles = [...rects]
-  const byId = new Map(edges.map(e => [e.id, e]))
-  const route = (id: string, a: EdgeAnchors) => {
-    const e = byId.get(id)!
-    return routeOrtho(a.sourcePoint, a.sourceSide, a.targetPoint, a.targetSide,
-      obstacles.filter(([name]) => name !== e.source && name !== e.target).map(([, r]) => r))
-  }
+  const obstacles = [...rects.values()]
+  const route = (a: EdgeAnchors) =>
+    routeOrtho(a.sourcePoint, a.sourceSide, a.targetPoint, a.targetSide, obstacles)
   for (const e of edges) {
     let a = anchors.get(e.id)
     if (!a) continue
@@ -234,11 +295,13 @@ export function planRoutes(edges: Connection[], rects: Map<string, TableRect>, d
         }
       }
     }
-    const path = route(e.id, a)
+    const path = route(a)
     if (path) routes.set(e.id, path)
   }
 
-  const paths = dragging ? spreadOverlappingSegments(routes) : improveSlotOrder(anchors, groups, routes, route, [...rects.values()])
+  if (!dragging) improveSlotOrder(anchors, groups, routes, route)
+  const paths = spaceParallelRuns(routes, obstacles)
+  if (!dragging) reorderFanPorts(groups, anchors, paths, routes, obstacles)
   return { rects, anchors, routes, paths, dragging }
 }
 
@@ -249,12 +312,10 @@ const MAX_EXTRA_COST_PER_CONTACT = 240
 
 function improveSlotOrder(
   anchors: Map<string, EdgeAnchors>, groups: Map<string, Slot[]>,
-  routes: Map<string, Pt[]>, route: (id: string, a: EdgeAnchors) => Pt[] | null,
-  obstacles: TableRect[],
+  routes: Map<string, Pt[]>, route: (a: EdgeAnchors) => Pt[] | null,
 ) {
-  let paths = spreadOverlappingSegments(routes)
-  let best = scorePaths(paths, obstacles)
-  // Each trial reroutes just two edges. Score the final, spaced polylines,
+  let best = scorePaths(routes)
+  // Each trial reroutes just two edges. Score the anchor order across the full set of routes,
   // including other tables' edges, so a conflict cannot simply move elsewhere.
   let trials = 0
   for (let pass = 0; pass < 3 && best.count && trials < MAX_SWAP_TRIALS; pass++) {
@@ -272,17 +333,15 @@ function improveSlotOrder(
           const secondKey: AnchorKey = right.end === 'source' ? 'sourcePoint' : 'targetPoint'
           const firstSwap = { ...first, [firstKey]: second[secondKey] }
           const secondSwap = { ...second, [secondKey]: first[firstKey] }
-          const firstPath = route(left.edgeId, firstSwap)
-          const secondPath = route(right.edgeId, secondSwap)
+          const firstPath = route(firstSwap)
+          const secondPath = route(secondSwap)
           if (!firstPath || !secondPath) continue
           const trial = new Map(routes).set(left.edgeId, firstPath).set(right.edgeId, secondPath)
-          const spaced = spreadOverlappingSegments(trial)
-          const score = scorePaths(spaced, obstacles)
-          if (score.cardHits > best.cardHits || score.count >= best.count) continue
+          const score = scorePaths(trial)
+          if (score.count >= best.count) continue
           if (score.cost > best.cost + MAX_EXTRA_COST_PER_CONTACT * (best.count - score.count)) continue
           anchors.set(left.edgeId, firstSwap).set(right.edgeId, secondSwap)
           routes.set(left.edgeId, firstPath).set(right.edgeId, secondPath)
-          paths = spaced
           best = score
           improved = true
         }
@@ -290,5 +349,4 @@ function improveSlotOrder(
     }
     if (!improved) break
   }
-  return paths
 }

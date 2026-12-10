@@ -15,12 +15,14 @@ export interface StructuredColumn {
 }
 export interface StructuredTable {
   name: string
+  comment?: string
   type?: TableType
   color?: string
   columns: StructuredColumn[]
 }
 export interface StructuredLayout {
   name: string
+  comment?: string
   parameters: { view: ViewMode; locked?: boolean }
   positions: Record<string, { x: number; y: number }>
 }
@@ -45,6 +47,7 @@ export function isStructuredSchema(raw: unknown): raw is StructuredSchema {
 export function schemaToStructured(schema: Schema, masterPositions: Record<string, { x: number; y: number }> = {}): StructuredSchema {
   const Tables: StructuredTable[] = schema.tables.map(t => ({
     name: t.name,
+    ...(t.comment ? { comment: t.comment } : {}),
     ...(t.type ? { type: t.type } : {}),
     ...(t.color ? { color: t.color } : {}),
     columns: t.columns.map(c => {
@@ -82,6 +85,7 @@ export function schemaToStructured(schema: Schema, masterPositions: Record<strin
     { name: 'All tables', parameters: { view: 'full' }, positions: filterPositions(masterPositions) },
     ...(schema.layouts ?? []).map(l => ({
       name: l.name,
+      ...(l.comment ? { comment: l.comment } : {}),
       parameters: { view: l.viewMode ?? 'full', ...(l.locked ? { locked: true } : {}) },
       positions: filterPositions(l.positions, new Set(l.tables)),
     })),
@@ -120,6 +124,7 @@ export function structuredToSchema(raw: StructuredSchema): Schema {
       return col
     })
     const table: Table = { name: t.name, columns, tags: [] }
+    if (typeof t.comment === 'string' && t.comment.trim()) table.comment = t.comment
     if (t.type) table.type = t.type
     if (t.color) table.color = t.color
     return table
@@ -149,6 +154,7 @@ export function structuredToSchema(raw: StructuredSchema): Schema {
     tables: Object.keys(l.positions ?? {}),
     positions: l.positions ?? {},
     viewMode: l.parameters?.view,
+    ...(typeof l.comment === 'string' && l.comment.trim() ? { comment: l.comment } : {}),
     ...(l.parameters?.locked ? { locked: true } : {}),
   }))
 

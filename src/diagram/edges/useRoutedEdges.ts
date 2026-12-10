@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import type { Edge, Node } from '@xyflow/react'
 import { planRoutes, type RoutingPlan } from './edgeRouting'
-import type { Rect as TableRect } from './orthoRoute'
+import { pointsToPath, type Rect as TableRect } from './orthoRoute'
 import type { OrthoEdgeData } from './OrthoEdge'
 
 export function useRoutedEdges(
@@ -18,9 +18,11 @@ export function useRoutedEdges(
     }
     const visibleEdges = edges.filter(edge => rects.has(edge.source) && rects.has(edge.target))
     const plan = planRoutes(visibleEdges, rects, displayNodes.some(n => n.dragging), lastPlan.current)
+    const obstacles = [...rects.values()]
     const routedEdges = visibleEdges.map(e => {
       const a = plan.anchors.get(e.id)
       if (!a) return e
+      const points = plan.paths.get(e.id)
       return {
         ...e,
         sourceHandle: a.sourceSide,
@@ -31,7 +33,8 @@ export function useRoutedEdges(
           targetPoint: a.targetPoint,
           sourceSide: a.sourceSide,
           targetSide: a.targetSide,
-          points: plan.paths.get(e.id),
+          points,
+          path: points && pointsToPath(points, 8, obstacles),
         } satisfies OrthoEdgeData,
       }
     })

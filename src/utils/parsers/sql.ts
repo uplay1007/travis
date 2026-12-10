@@ -44,14 +44,14 @@ export function parseSQL(text: string): Schema {
   const clean = text.replace(/\bE'(?:\\[\s\S]|''|[^'\\])*'|'(?:''|[^'])*'|\/\*[\s\S]*?\*\/|--[^\n]*/gi,
     token => token.startsWith('/*') || token.startsWith('--') ? ' ' : token)
 
-  const columnComments: { table: string; column: string; text?: string }[] = []
-  const definitions = clean.replace(/(^|;)\s*COMMENT\s+ON\s+COLUMN\s+"?(\w+)"?\s*\.\s*"?(\w+)"?\s+IS\s+(?:E'((?:\\[\s\S]|''|[^'\\])*)'|'((?:''|[^'])*)'|NULL)\s*(?=;|$)/gi,
-    (_statement, prefix: string, table: string, column: string, escaped?: string, literal?: string) => {
+  const comments: { table: string; column?: string; text?: string }[] = []
+  const definitions = clean.replace(/(^|;)\s*COMMENT\s+ON\s+(?:TABLE\s+"?(\w+)"?|COLUMN\s+"?(\w+)"?\s*\.\s*"?(\w+)"?)\s+IS\s+(?:E'((?:\\[\s\S]|''|[^'\\])*)'|'((?:''|[^'])*)'|NULL)\s*(?=;|$)/gi,
+    (_statement, prefix: string, table: string | undefined, columnTable: string, column?: string, escaped?: string, literal?: string) => {
       const value = escaped === undefined
         ? literal?.replace(/''/g, "'")
         : escaped.replace(/''|\\([\s\S])/g, (part, char: string) =>
           part === "''" ? "'" : (COMMENT_ESCAPES[char] ?? char))
-      columnComments.push({ table, column, text: value || undefined })
+      comments.push({ table: table ?? columnTable, column, text: value || undefined })
       return prefix
     })
 
@@ -131,9 +131,10 @@ export function parseSQL(text: string): Schema {
     if (col) col.foreignKey = { table: a[3], column: a[4].replace(/[`"']/g, '').trim() }
   }
 
-  for (const { table, column, text } of columnComments) {
-    const field = tableByName.get(table)?.columns.find(c => c.name === column)
-    if (field) field.comment = text
+  for (const { table, column, text } of comments) {
+    const target = tableByName.get(table)
+    const annotated = column ? target?.columns.find(c => c.name === column) : target
+    if (annotated) annotated.comment = text
   }
 
   // re-sort now that ALTER-added FKs are in place (PK → FK → rest)
@@ -206,12 +207,16 @@ export function exportSQL(schema: Schema): string {
     }
   }
 
-  const comments = schema.tables.flatMap(table => table.columns.flatMap(col => {
-    if (!col.comment) return []
+  const comments: string[] = []
+  const escapeComment = (text: string) => text.replace(/\\/g, '\\\\').replace(/'/g, "''")
+  for (const table of schema.tables) {
     const tableName = table.name.replace(/"/g, '""')
-    const columnName = col.name.replace(/"/g, '""')
-    const value = col.comment.replace(/\\/g, '\\\\').replace(/'/g, "''")
-    return [`COMMENT ON COLUMN "${tableName}"."${columnName}" IS E'${value}';`]
-  }))
+    if (table.comment) comments.push(`COMMENT ON TABLE "${tableName}" IS E'${escapeComment(table.comment)}';`)
+    for (const col of table.columns) {
+      if (!col.comment) continue
+      const columnName = col.name.replace(/"/g, '""')
+      comments.push(`COMMENT ON COLUMN "${tableName}"."${columnName}" IS E'${escapeComment(col.comment)}';`)
+    }
+  }
   return [blocks.join('\n\n'), fks.join('\n'), comments.join('\n')].filter(Boolean).join('\n\n') + '\n'
 }

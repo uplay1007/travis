@@ -1,12 +1,12 @@
-import { useState, useRef, memo, useContext, useEffect, useId, useLayoutEffect } from 'react'
-import { createPortal } from 'react-dom'
+import { useState, useRef, memo, useContext, useEffect, useId } from 'react'
 import { Handle, Position, useNodeId, useUpdateNodeInternals, type NodeProps } from '@xyflow/react'
 import { tableAccent } from '../../utils/colors'
 import { HighlightCtx } from '../../contexts/highlight'
 import { EdgeHoverCtx } from '../../contexts/edgeHover'
 import { ViewModeCtx } from '../../contexts/viewMode'
 import { T } from '../../i18n'
-import type { Table, Column } from '../../types/schema'
+import { CommentIcon, CommentTooltip, useCommentTooltip } from '../ui/CommentTooltip'
+import type { Table, Column, TableType } from '../../types/schema'
 import styles from './TableNode.module.css'
 
 export interface TableNodeData extends Record<string, unknown> {
@@ -14,8 +14,8 @@ export interface TableNodeData extends Record<string, unknown> {
   onEdit: (table: Table) => void
 }
 
-// short header label per architectural table type
-const TYPE_LABEL: Record<string, string> = {
+// Short badge labels for the table types.
+const TYPE_LABEL: Record<TableType, string> = {
   reference: 'REF', master: 'MASTER', transaction: 'TX', link: 'LINK', dimension: 'DIM', fact: 'FACT',
 }
 
@@ -45,58 +45,10 @@ function Badge({ label, color }: { label: string; color: string }) {
 function ColumnCommentTooltip({ label, comment }: { label: string; comment: string }) {
   const id = useId()
   const button = useRef<HTMLButtonElement>(null)
-  const tooltip = useRef<HTMLDivElement>(null)
-  const hideTimer = useRef<ReturnType<typeof setTimeout>>()
-  const [open, setOpen] = useState(false)
-
-  const show = () => {
-    clearTimeout(hideTimer.current)
-    setOpen(true)
-  }
-
+  const tip = useCommentTooltip()
   const hideSoon = () => {
-    if (button.current?.matches(':focus-visible')) return
-    clearTimeout(hideTimer.current)
-    hideTimer.current = setTimeout(() => setOpen(false), 150)
+    if (!button.current?.matches(':focus-visible')) tip.hideSoon()
   }
-
-  useEffect(() => () => clearTimeout(hideTimer.current), [])
-
-  useLayoutEffect(() => {
-    const anchor = button.current
-    const popup = tooltip.current
-    if (!open || !anchor || !popup) return
-
-    const position = () => {
-      const rect = anchor.getBoundingClientRect()
-      const { width, height } = popup.getBoundingClientRect()
-      const margin = 12
-      const gap = 8
-      const x = rect.right + gap + width <= window.innerWidth - margin ? rect.right + gap : rect.left - gap - width
-      const y = rect.top + (rect.height - height) / 2
-      popup.style.left = `${Math.max(margin, Math.min(x, window.innerWidth - width - margin))}px`
-      popup.style.top = `${Math.max(margin, Math.min(y, window.innerHeight - height - margin))}px`
-    }
-    const closeOutside = (event: Event) => {
-      if (event.target instanceof Node && !anchor.contains(event.target) && !popup.contains(event.target)) setOpen(false)
-    }
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false)
-    }
-    position()
-    window.addEventListener('resize', position)
-    window.addEventListener('scroll', position, true)
-    window.addEventListener('pointerdown', closeOutside, true)
-    window.addEventListener('wheel', closeOutside, true)
-    window.addEventListener('keydown', closeOnEscape)
-    return () => {
-      window.removeEventListener('resize', position)
-      window.removeEventListener('scroll', position, true)
-      window.removeEventListener('pointerdown', closeOutside, true)
-      window.removeEventListener('wheel', closeOutside, true)
-      window.removeEventListener('keydown', closeOnEscape)
-    }
-  }, [open, comment])
 
   return (
     <>
@@ -105,30 +57,27 @@ function ColumnCommentTooltip({ label, comment }: { label: string; comment: stri
         type="button"
         className={`nodrag ${styles.commentButton}`}
         aria-label={label}
-        aria-describedby={open ? id : undefined}
-        onPointerEnter={event => { if (event.pointerType !== 'touch') show() }}
+        data-column-comment
+        aria-describedby={tip.open ? id : undefined}
+        onPointerEnter={event => { if (event.pointerType !== 'touch') tip.show() }}
         onPointerLeave={event => { if (event.pointerType !== 'touch') hideSoon() }}
-        onFocus={event => { if (event.currentTarget.matches(':focus-visible')) show() }}
-        onBlur={() => setOpen(false)}
+        onFocus={event => { if (event.currentTarget.matches(':focus-visible')) tip.show() }}
+        onBlur={tip.close}
         onClick={event => {
           event.stopPropagation()
-          if (event.detail === 0) show()
+          if (event.detail === 0) tip.show()
         }}
         onPointerUp={event => {
-          if (event.pointerType === 'touch') setOpen(value => !value)
+          if (event.pointerType !== 'touch') return
+          if (tip.open) tip.close()
+          else tip.show()
         }}
       >
-        <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
-          <path d="M3 3h10v7H8l-3 3v-3H3zM5.5 6h5" stroke="currentColor" strokeWidth="1.25" strokeLinejoin="round" strokeLinecap="round" />
-        </svg>
+        <CommentIcon />
       </button>
-      {open && createPortal(
-        <div ref={tooltip} id={id} role="tooltip" className={styles.commentTooltip}
-          onPointerEnter={show} onPointerLeave={hideSoon}
-          onClick={event => event.stopPropagation()}>
-          {comment}
-        </div>,
-        document.body,
+      {tip.open && (
+        <CommentTooltip anchor={button} id={id} comment={comment}
+          onDismiss={tip.close} onPointerEnter={() => tip.show()} onPointerLeave={hideSoon} />
       )}
     </>
   )
@@ -164,6 +113,10 @@ function ColumnRow({ col, accent, linked, hidden, expanded }: {
 export const TableNode = memo(({ data }: NodeProps) => {
   const { table, onEdit } = data as TableNodeData
   const [expanded, setExpanded] = useState(true)
+  const card = useRef<HTMLDivElement>(null)
+  const headerName = useRef<HTMLSpanElement>(null)
+  const tooltipId = useId()
+  const tip = useCommentTooltip()
   const hl = useContext(HighlightCtx)
   const edgeHover = useContext(EdgeHoverCtx)
   const { mode: viewMode, bulkKey, bulkExpand, readOnly } = useContext(ViewModeCtx)
@@ -188,7 +141,7 @@ export const TableNode = memo(({ data }: NodeProps) => {
     updateNodeInternals(nodeId)
     const t = setTimeout(() => updateNodeInternals(nodeId), 320)
     return () => clearTimeout(t)
-  }, [expanded, nodeId, updateNodeInternals, viewMode, table.columns])
+  }, [expanded, nodeId, updateNodeInternals, viewMode, table.columns, table.tags, table.type])
 
   const isHighlighted = hl.active && hl.highlighted.has(table.name)
   const isDimmed = hl.active && !hl.highlighted.has(table.name)
@@ -229,6 +182,21 @@ export const TableNode = memo(({ data }: NodeProps) => {
     if (e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) e.stopPropagation()
   }
 
+  const hoverTable = (event: React.PointerEvent<HTMLDivElement>) => {
+    const { target, relatedTarget, currentTarget, pointerType, buttons } = event
+    if (pointerType === 'touch' || buttons || !(target instanceof Element) || !currentTarget.contains(target)) return
+    if (target.closest('[data-column-comment]')) {
+      tip.close()
+      return
+    }
+    const previous = relatedTarget instanceof Element ? relatedTarget : null
+    if (!currentTarget.contains(previous) || previous?.closest('[data-column-comment]')) tip.show(500)
+  }
+
+  const leaveTable = () => {
+    if (!headerName.current?.matches(':focus-visible')) tip.hideSoon()
+  }
+
   const nodeClass = [
     styles.node,
     isHighlighted ? styles.nodeHighlighted : '',
@@ -241,8 +209,15 @@ export const TableNode = memo(({ data }: NodeProps) => {
     <div
       // React Flow uses `nokey` to keep Shift+click on a card out of the selection rectangle.
       className={`${nodeClass} nokey`}
+      ref={card}
       onClick={handleModifiedClick}
       onMouseDown={handleModifiedMouseDown}
+      onPointerOver={hoverTable}
+      onPointerLeave={leaveTable}
+      onPointerDownCapture={event => {
+        if (event.currentTarget.contains(event.target as Node)) tip.close()
+      }}
+      onWheel={tip.close}
       style={{ '--accent': accent, '--accent-glow': `${accent}55`, '--accent-glow2': `${accent}44` } as React.CSSProperties}
     >
       {/* One generic connection point per side of the whole card, not per
@@ -264,11 +239,16 @@ export const TableNode = memo(({ data }: NodeProps) => {
       <Handle type="source" position={Position.Right} id="right" style={{ opacity: 0, width: 8, height: 8 }} />
 
       <div className={styles.header}>
-        <span className={styles.headerName}>{table.name}</span>
+        <span
+          ref={headerName}
+          className={styles.headerName}
+          tabIndex={0}
+          aria-describedby={tip.open ? tooltipId : undefined}
+          onFocus={event => { if (event.currentTarget.matches(':focus-visible')) tip.show() }}
+          onBlur={tip.close}
+        >{table.name}</span>
         <div className={styles.headerRight}>
-          {table.type ? (
-            <span className={styles.typeBadge}>{TYPE_LABEL[table.type]}</span>
-          ) : (
+          {!table.type && (
             <span className={styles.colCount}>
               {visibleCount}{viewMode === 'compact' ? `/${table.columns.length}` : ''} cols
             </span>
@@ -291,9 +271,10 @@ export const TableNode = memo(({ data }: NodeProps) => {
         </div>
       </div>
 
-      {table.tags && table.tags.length > 0 && (
+      {(table.type || !!table.tags?.length) && (
         <div className={styles.tags}>
-          {table.tags.map(tag => (
+          {table.type && <span className={styles.typeBadge}>{TYPE_LABEL[table.type]}</span>}
+          {table.tags?.map(tag => (
             <span key={tag} className={styles.tag}>#{tag}</span>
           ))}
         </div>
@@ -315,6 +296,17 @@ export const TableNode = memo(({ data }: NodeProps) => {
           </div>
         </div>
       </div>
+      {tip.open && (
+        <CommentTooltip
+          anchor={card}
+          id={tooltipId}
+          heading={table.name}
+          comment={table.comment?.trim() ? table.comment : undefined}
+          onDismiss={tip.close}
+          onPointerEnter={() => tip.show()}
+          onPointerLeave={leaveTable}
+        />
+      )}
     </div>
   )
 })
