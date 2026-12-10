@@ -1750,6 +1750,9 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
                   <button className={appStyles.groupsAllBtn} onClick={() => void handleLayout('types')}>
                     {lang === 'ru' ? 'По типам таблиц' : 'By table type'}
                   </button>
+                  <button className={appStyles.groupsAllBtn} onClick={() => void handleLayout('force')}>
+                    {lang === 'ru' ? 'Силовая раскладка' : 'Force-directed'}
+                  </button>
                 </> : <div className={appStyles.centerList}>
                   {visibleTables.map(t => <button key={t.name} className={appStyles.groupsAllBtn}
                     onClick={() => void handleLayout('radial', t.name)}>{t.name}</button>)}

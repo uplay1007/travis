@@ -3,10 +3,11 @@ import { TABLE_TYPES } from '../../utils/tableTypes'
 import { neighborsOf } from '../tableGraph'
 import { COMPONENT_GAP_X } from '../spacing'
 import { compactDependencies } from './compactDependencies'
+import { forceDirectedLayout } from './forceDirectedLayout'
 import { computeELKLayout } from './elkLayout'
 
 type NodePositions = Layout['positions']
-export type OrganizeMode = 'dependencies' | 'radial' | 'types'
+export type OrganizeMode = 'dependencies' | 'radial' | 'types' | 'force'
 type CardSize = { width: number; height: number }
 const CARD_GAP = 64
 
@@ -110,6 +111,7 @@ function placeRadially(tables: Table[], sizes: Map<string, CardSize>, center: st
 }
 
 export async function organizeTables(tables: Table[], sizes: Map<string, CardSize>, mode: OrganizeMode, center?: string, aspectRatio?: number) {
+  if (mode === 'force') return forceDirectedLayout(tables, sizes, aspectRatio)
   if (mode === 'types') return placeTypeLanes(tables, sizes)
   if (mode === 'radial' && center && sizes.has(center)) return placeRadially(tables, sizes, center)
   const heights = Object.fromEntries([...sizes].map(([name, size]) => [name, size.height]))
