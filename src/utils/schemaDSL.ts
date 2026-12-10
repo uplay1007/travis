@@ -99,6 +99,7 @@ export function schemaToDSL(schema: Schema, masterPositions: Record<string, { x:
       return '  ' + parts.join(' ')
     })
     const lines = [`Table ${t.name} {`]
+    if (t.comment) lines.push(`  comment: ${JSON.stringify(t.comment)}`)
     if (t.type) lines.push(`  type: ${t.type}`)
     if (t.color) lines.push(`  color: ${t.color}`)
     if (t.tags?.length) lines.push(`  tags: ${JSON.stringify(t.tags)}`)
@@ -128,9 +129,10 @@ export function schemaToDSL(schema: Schema, masterPositions: Record<string, { x:
   const layoutBlocks = [
     `Layout "${ALL_TABLES_LAYOUT}" {\n${posLines(masterPositions)}\n}`,
     ...(schema.layouts ?? []).map(l => {
+      const commentLine = l.comment ? `  comment: ${JSON.stringify(l.comment)}\n` : ''
       const viewLine = l.viewMode && l.viewMode !== 'full' ? `  view ${l.viewMode}\n` : ''
       const lockedLine = l.locked ? `  locked: true\n` : ''
-      return `Layout "${l.name}" {\n${viewLine}${lockedLine}${posLines(l.positions, new Set(l.tables))}\n}`
+      return `Layout "${l.name}" {\n${commentLine}${viewLine}${lockedLine}${posLines(l.positions, new Set(l.tables))}\n}`
     }),
   ]
 
@@ -139,9 +141,24 @@ export function schemaToDSL(schema: Schema, masterPositions: Record<string, { x:
 
 // ── DSL text → Schema + diagnostics ────────────────────────────────────────
 const REL_RE = /^([A-Za-z_]\w*)\.([A-Za-z_]\w*)\s*>\s*([A-Za-z_]\w*)\.([A-Za-z_]\w*)$/
-const TABLE_SETTING_RE = /^([A-Za-z_]\w*)\s*:\s*(.*)$/
+const SETTING_RE = /^([A-Za-z_]\w*)\s*:\s*([\s\S]*)$/
+
+function parseQuotedComment(value: string): string | undefined {
+  try {
+    const parsed: unknown = JSON.parse(value)
+    return typeof parsed === 'string' ? parsed : undefined
+  } catch {
+    return undefined
+  }
+}
 
 function applyTableSetting(table: Table, key: string, value: string, previousColor?: string): string | undefined {
+  if (key === 'comment') {
+    const comment = parseQuotedComment(value)
+    if (comment === undefined) return 'Invalid table comment — expected a quoted string'
+    if (comment.trim()) table.comment = comment
+    return
+  }
   if (key === 'type') {
     if (value === 'none') return
     const type = TABLE_TYPES.find(type => type.value === value)
@@ -160,7 +177,7 @@ function applyTableSetting(table: Table, key: string, value: string, previousCol
     return
   }
 
-  if (key !== 'tags') return `Unknown table setting "${key}" — expected type, color or tags`
+  if (key !== 'tags') return `Unknown table setting "${key}" — expected comment, type, color or tags`
 
   let tags: unknown
   try {
@@ -238,7 +255,7 @@ export function dslToSchema(text: string, prevSchema?: Schema): DSLResult {
 
     if (mode === 'table' && cur && curCols) {
       if (line === '}') { mode = 'none'; cur = null; curCols = null; continue }
-      const setting = TABLE_SETTING_RE.exec(line)
+      const setting = SETTING_RE.exec(line)
       if (setting) {
         const key = setting[1].toLowerCase()
         let value = setting[2]
@@ -257,13 +274,9 @@ export function dslToSchema(text: string, prevSchema?: Schema): DSLResult {
       const [, colName, rawDefinition = ''] = /^(\S+)(?:\s+(.+))?$/.exec(line)!
       const suffix = /\s+comment\s+("(?:[^"\\]|\\.)*")$/i.exec(rawDefinition)
       const definition = suffix ? rawDefinition.slice(0, suffix.index) : rawDefinition
-      let comment: string | undefined
-      if (suffix) {
-        try {
-          comment = JSON.parse(suffix[1])
-        } catch {
-          diagnostics.push({ line: lineNo, message: `Invalid quoted comment for column "${colName}"` })
-        }
+      const comment = suffix ? parseQuotedComment(suffix[1]) : undefined
+      if (suffix && comment === undefined) {
+        diagnostics.push({ line: lineNo, message: `Invalid quoted comment for column "${colName}"` })
       }
       if (definition.includes('>')) diagnostics.push({ line: lineNo, message: `Put relations in the Relations { } block, not inside a table` })
       const modifiers = /(?:\s+(?:pk|unique|null))+$/.exec(definition)
@@ -339,7 +352,22 @@ export function dslToSchema(text: string, prevSchema?: Schema): DSLResult {
     const positions: Record<string, { x: number; y: number }> = {}
     let view: Layout['viewMode'] | undefined
     let locked = false
+    let comment: string | undefined
+    let hasComment = false
     for (const { line, text: raw } of block.lines) {
+      const setting = SETTING_RE.exec(raw)
+      if (setting?.[1].toLowerCase() === 'comment') {
+        if (block.name === ALL_TABLES_LAYOUT) {
+          diagnostics.push({ line, message: 'Comments are only available on named layouts' })
+        } else if (hasComment) {
+          diagnostics.push({ line, message: 'Duplicate layout setting "comment"' })
+        } else {
+          comment = parseQuotedComment(setting[2])
+          if (comment === undefined) diagnostics.push({ line, message: 'Invalid layout comment — expected a quoted string' })
+        }
+        hasComment = true
+        continue
+      }
       const vm = /^view\s+(full|compact|collapsed|extended)\s*$/i.exec(raw)
       if (vm) { view = vm[1].toLowerCase() as Layout['viewMode']; continue }
       // `locked: true` rather than a bare `locked` keyword — a bare reserved
@@ -354,7 +382,7 @@ export function dslToSchema(text: string, prevSchema?: Schema): DSLResult {
         else positions[tblName] = { x: parseFloat(xs), y: parseFloat(ys) }
         continue
       }
-      diagnostics.push({ line, message: `Invalid line in layout block — expected "table x y", "view <full|compact|collapsed|extended>" or "locked: true"` })
+      diagnostics.push({ line, message: 'Invalid line in layout block — expected "table x y", "view <full|compact|collapsed|extended>", "locked: true" or a quoted comment setting' })
     }
     if (!block.name) continue
     if (block.name === ALL_TABLES_LAYOUT) {
@@ -366,6 +394,7 @@ export function dslToSchema(text: string, prevSchema?: Schema): DSLResult {
         name: block.name,
         tables: Object.keys(positions),
         positions,
+        ...(comment?.trim() ? { comment } : {}),
         ...(view ? { viewMode: view } : {}),
         ...(locked ? { locked: true } : {}),
       })

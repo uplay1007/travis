@@ -59,6 +59,7 @@ export function TableEditor({ table, schema, lang, onSave, onClose }: Props) {
   const id = useId()
   const isNew = table === null
   const [name, setName] = useState(table?.name ?? '')
+  const [comment, setComment] = useState(table?.comment ?? '')
   const [columns, setColumns] = useState<Column[]>(
     table ? [...table.columns] : [{ name: 'id', type: 'integer', primaryKey: true, nullable: false }]
   )
@@ -155,6 +156,7 @@ export function TableEditor({ table, schema, lang, onSave, onClose }: Props) {
       columns: columns.map(column => ({ ...column, comment: column.comment?.trim() ? column.comment : undefined })),
       tags: canAddTag ? [...tags, pendingTag] : tags,
     }
+    if (comment.trim()) saved.comment = comment
     if (tableType) saved.type = tableType
     if (color) saved.color = color
     onSave(saved, table?.name ?? null)
@@ -181,20 +183,32 @@ export function TableEditor({ table, schema, lang, onSave, onClose }: Props) {
           </header>
 
           <div className={styles.body}>
-            <div className={styles.nameField}>
-              <label htmlFor={`${id}-name`}>{t.tableName}</label>
-              <input
-                id={`${id}-name`}
-                ref={nameInput}
-                className={styles.nameInput}
-                value={name}
-                onChange={event => { setName(event.target.value); setNameError(''); setIsDirty(true) }}
-                placeholder="table_name"
-                autoFocus={isNew}
-                aria-invalid={nameError ? true : undefined}
-                aria-describedby={nameError ? `${id}-name-error` : undefined}
-              />
-              {nameError && <p className={styles.nameError} id={`${id}-name-error`} role="alert">{nameError}</p>}
+            <div className={styles.tableFields}>
+              <div className={styles.nameField}>
+                <label htmlFor={`${id}-name`}>{t.tableName}</label>
+                <input
+                  id={`${id}-name`}
+                  ref={nameInput}
+                  className={styles.nameInput}
+                  value={name}
+                  onChange={event => { setName(event.target.value); setNameError(''); setIsDirty(true) }}
+                  placeholder="table_name"
+                  autoFocus={isNew}
+                  aria-invalid={nameError ? true : undefined}
+                  aria-describedby={nameError ? `${id}-name-error` : undefined}
+                />
+                {nameError && <p className={styles.nameError} id={`${id}-name-error`} role="alert">{nameError}</p>}
+              </div>
+              <div className={styles.settingField}>
+                <label htmlFor={`${id}-comment`}>{t.tableComment}</label>
+                <textarea
+                  id={`${id}-comment`}
+                  className={styles.tableComment}
+                  rows={1}
+                  value={comment}
+                  onChange={event => { setComment(event.target.value); setIsDirty(true) }}
+                />
+              </div>
             </div>
 
             <section aria-labelledby={`${id}-columns`}>

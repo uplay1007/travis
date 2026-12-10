@@ -19,6 +19,7 @@ export type TableType = 'reference' | 'master' | 'transaction' | 'link' | 'dimen
 
 export interface Table {
   name: string
+  comment?: string
   columns: Column[]
   tags?: string[]
   type?: TableType
@@ -32,6 +33,7 @@ export type ViewMode = 'collapsed' | 'compact' | 'full' | 'extended'
 export interface Layout {
   id: string
   name: string
+  comment?: string
   tables: string[]                                    // table names shown in this layout
   positions: Record<string, { x: number; y: number }> // per-layout table positions
   viewMode?: ViewMode                                 // per-layout detail level

@@ -360,15 +360,29 @@
 
 /* ── Top-left selection/layout actions row ──────────────────────────── */
 
-.topLeftFabRow {
+.canvasActions {
   position: absolute;
   top: 24px;
   left: 24px;
   z-index: 10;
+  max-width: calc(100% - 48px);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  pointer-events: none;
+}
+
+.canvasActions button {
+  pointer-events: auto;
+}
+
+.topLeftFabRow {
   display: flex;
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
+  max-width: 100%;
 }
 
 .actionFab {
@@ -390,6 +404,54 @@
 
 .actionFab:hover { filter: brightness(1.15); }
 .actionFab:active { transform: scale(0.97); }
+
+.layoutAddActions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 100%;
+}
+
+.layoutAddActions .createLayoutFab {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.layoutCommentFab {
+  min-width: 0;
+  max-width: min(320px, 100%);
+  padding-inline: 12px;
+}
+
+.layoutCommentFab svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+.layoutCommentFab span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 560px) {
+  .canvasActions {
+    left: 8px;
+    max-width: calc(100% - 16px);
+  }
+
+  .layoutAddActions {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .layoutAddActions .createLayoutFab {
+    max-width: 100%;
+    padding-inline: 8px;
+    white-space: normal;
+  }
+}
 
 .actionFabDanger {
   background: rgba(239, 68, 68, 0.14);
@@ -438,10 +500,8 @@
 /* ── Add-to-layout FAB + dropdown ─────────────────────────────────── */
 
 .addToLayoutWrap {
-  position: absolute;
-  top: 80px;
-  left: 24px;
-  z-index: 10;
+  position: relative;
+  pointer-events: auto;
 }
 
 /* neutralize createLayoutFab's own absolute positioning inside the wrapper */
@@ -592,6 +652,8 @@
 .layoutModal {
   width: 420px;
   max-width: calc(100vw - 48px);
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
   background: var(--bg-card);
   border: 1px solid rgba(var(--overlay-rgb), 0.12);
   border-radius: 18px;
@@ -645,6 +707,14 @@
 }
 
 .layoutModalInput:focus { border-color: #6366f1; }
+
+.layoutModalInput + .layoutModalLabel { margin-top: 16px; }
+
+.layoutModalComment {
+  display: block;
+  resize: vertical;
+  min-height: 76px;
+}
 
 .layoutModalMeta {
   margin-top: 12px;

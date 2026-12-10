@@ -1,4 +1,4 @@
-import { useState, useCallback, useMemo, useEffect, useRef } from 'react'
+import { useState, useCallback, useMemo, useEffect, useId, useRef } from 'react'
 import {
   ReactFlow,
   Background,
@@ -55,6 +55,7 @@ import { DialogProvider, useDialog } from './contexts/DialogContext'
 import { Logo } from './components/ui/Logo'
 import { RepositoryLink } from './components/ui/RepositoryLink'
 import { ThemeSwitch } from './components/ui/ThemeSwitch'
+import { CommentIcon } from './components/ui/CommentTooltip'
 import appStyles from './App.module.css'
 
 const NODE_TYPES = { table: TableNode }
@@ -317,7 +318,7 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
   // per-view key used to scope the tag filter and hidden-table set below
   const viewKey = activeLayoutId ?? '__all__'
   const [layoutsOpen, setLayoutsOpen] = useState(false)
-  const [layoutSettingsId, setLayoutSettingsId] = useState<string | null>(null)
+  const [layoutSettings, setLayoutSettings] = useState<{ id: string; focusComment?: boolean } | null>(null)
   const [addTablesOpen, setAddTablesOpen] = useState(false)
   const [addToLayoutOpen, setAddToLayoutOpen] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
@@ -415,6 +416,7 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
     () => schema?.layouts?.find(l => l.id === activeLayoutId) ?? null,
     [schema, activeLayoutId]
   )
+  const layoutComment = activeLayout?.comment?.trim()
 
   // this view's selected group tags and hidden-table set — see
   // baseTagFilter/layoutTagFilters/hiddenTables above for why these are keyed
@@ -988,10 +990,19 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
     }
   }, [activeLayout, schema, showToast, lang, setLayoutPositions])
 
-  const renameLayout = useCallback((id: string, name: string) => {
-    if (!schema || !name.trim()) return
-    setSchema({ ...schema, layouts: (schema.layouts ?? []).map(l => l.id === id ? { ...l, name: name.trim() } : l) })
-  }, [schema])
+  const saveLayoutSettings = useCallback((id: string, name: string, comment: string) => {
+    const current = schemaRef.current
+    if (!current?.layouts?.some(l => l.id === id) || dslStatusRef.current.status !== 'idle') return
+    const next = {
+      ...current,
+      layouts: current.layouts.map(l => l.id === id
+        ? { ...l, name: name.trim(), comment: comment.trim() ? comment : undefined }
+        : l),
+    }
+    schemaRef.current = next
+    setSchema(next)
+    persistSession(serializeSchema(next))
+  }, [persistSession, serializeSchema])
 
   const deleteLayout = useCallback((id: string) => {
     if (!schema) return
@@ -999,7 +1010,7 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
     delete positions[id]
     layoutPosRef.current = positions
     setSchema({ ...schema, layouts: (schema.layouts ?? []).filter(l => l.id !== id) })
-    setLayoutSettingsId(null)
+    setLayoutSettings(null)
     if (activeLayoutId === id) selectLayout(null)
   }, [schema, activeLayoutId, selectLayout])
 
@@ -1680,7 +1691,7 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
                     >{l.locked ? '🔒' : '🔓'}</button>
                     <button
                       className={appStyles.layoutMenuBtn}
-                      onClick={e => { e.stopPropagation(); setLayoutsOpen(false); setLayoutSettingsId(l.id) }}
+                      onClick={e => { e.stopPropagation(); setLayoutsOpen(false); setLayoutSettings({ id: l.id }) }}
                       title={lang === 'ru' ? 'Настройки слоя' : 'Layout settings'}
                     >⋯</button>
                   </div>
@@ -1796,85 +1807,98 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
               />
             )}
             <div ref={canvasAreaRef} className={appStyles.canvasArea}>
-              {/* Top-left selection/layout actions row: Create-layout or Add-table,
-                  plus Hide/Show/Delete-from-layout when applicable. All the same
-                  row so they don't stack into separate absolute-positioned FABs. */}
-              {!canvasReadOnly && <div className={appStyles.topLeftFabRow}>
-                {/* Create-layout button — appears when a table (or group) is selected */}
-                {actionSelection.size > 0 && !activeLayout && (
-                  <button className={`${appStyles.createLayoutFab} ${appStyles.fabInWrap}`} onClick={createLayoutFromSelection}>
-                    <span className={appStyles.createLayoutFabIcon}>▦</span>
-                    {lang === 'ru' ? 'Создать слой' : 'Create layout'}
-                    <span className={appStyles.createLayoutFabCount}>{actionSelection.size}</span>
-                  </button>
-                )}
+              {!canvasReadOnly && (
+                <div className={appStyles.canvasActions}>
+                  <div className={appStyles.topLeftFabRow}>
+                    {/* Create-layout button — appears when a table (or group) is selected */}
+                    {actionSelection.size > 0 && !activeLayout && (
+                      <button className={`${appStyles.createLayoutFab} ${appStyles.fabInWrap}`} onClick={createLayoutFromSelection}>
+                        <span className={appStyles.createLayoutFabIcon}>▦</span>
+                        {lang === 'ru' ? 'Создать слой' : 'Create layout'}
+                        <span className={appStyles.createLayoutFabCount}>{actionSelection.size}</span>
+                      </button>
+                    )}
 
-                {/* Add-table button — appears whenever a layout is active */}
-                {activeLayout && (
-                  <button className={`${appStyles.createLayoutFab} ${appStyles.fabInWrap}`} onClick={() => setAddTablesOpen(true)}>
-                    <span className={appStyles.createLayoutFabIcon}>＋</span>
-                    {lang === 'ru' ? 'Добавить таблицу' : 'Add table'}
-                  </button>
-                )}
-
-                {/* Hide — removes the current selection (and its edges) from this view only */}
-                {actionSelection.size > 0 && (
-                  <button className={`${appStyles.actionFab} ${appStyles.fabInWrap}`} onClick={hideSelected}>
-                    <span className={appStyles.createLayoutFabIcon}>⊘</span>
-                    {lang === 'ru' ? 'Скрыть' : 'Hide'}
-                    <span className={appStyles.createLayoutFabCount}>{actionSelection.size}</span>
-                  </button>
-                )}
-
-                {/* Show tables — only present while this view has hidden tables */}
-                {currentHidden.size > 0 && (
-                  <button className={`${appStyles.actionFab} ${appStyles.fabInWrap}`} onClick={showHiddenTables}>
-                    <span className={appStyles.createLayoutFabIcon}>👁</span>
-                    {lang === 'ru' ? 'Показать таблицы' : 'Show tables'}
-                    <span className={appStyles.createLayoutFabCount}>{currentHidden.size}</span>
-                  </button>
-                )}
-
-                {actionSelection.size > 0 && (
-                  <button
-                    className={`${appStyles.actionFab} ${appStyles.actionFabDanger} ${appStyles.fabInWrap}`}
-                    onClick={activeLayout ? deleteSelectedFromLayout : () => deleteTables(actionSelection)}
-                    title={activeLayout ? t.deleteFromLayout : t.deleteFromSchema}
-                  >
-                    <span className={appStyles.createLayoutFabIcon}>🗑</span>
-                    {activeLayout ? t.removeFromLayout : t.delete}
-                    <span className={appStyles.createLayoutFabCount}>{actionSelection.size}</span>
-                  </button>
-                )}
-              </div>}
-
-              {/* Add-to-layout — quick-add the selection to any OTHER existing layout */}
-              {!canvasReadOnly && actionSelection.size > 0 && (schema.layouts ?? []).some(l => l.id !== activeLayoutId) && (
-                <div className={appStyles.addToLayoutWrap}>
-                  <button
-                    className={`${appStyles.createLayoutFab} ${appStyles.fabInWrap}`}
-                    onClick={() => setAddToLayoutOpen(o => !o)}
-                  >
-                    <span className={appStyles.createLayoutFabIcon}>⤵</span>
-                    {lang === 'ru' ? 'Добавить в слой' : 'Add to layout'}
-                    <span className={appStyles.createLayoutFabCount}>{actionSelection.size}</span>
-                  </button>
-                  {addToLayoutOpen && (
-                    <div className={appStyles.addToLayoutMenu}>
-                      {(schema.layouts ?? []).filter(l => l.id !== activeLayoutId).map(l => (
-                        <button
-                          key={l.id}
-                          className={appStyles.addToLayoutItem}
-                          onClick={() => {
-                            addTablesToLayout([...actionSelection], l.id)
-                            setAddToLayoutOpen(false)
-                            setSelectedTables(new Set()); setHighlightTable(null)
-                          }}
-                        >
-                          <span>{l.name}</span>
-                          <span className={appStyles.addToLayoutItemCount}>{l.tables.length}</span>
+                    {/* Layout actions are visible whenever a named layout is active. */}
+                    {activeLayout && (
+                      <div className={appStyles.layoutAddActions}>
+                        <button className={`${appStyles.createLayoutFab} ${appStyles.fabInWrap}`} onClick={() => setAddTablesOpen(true)}>
+                          <span className={appStyles.createLayoutFabIcon} aria-hidden="true">＋</span>
+                          {lang === 'ru' ? 'Добавить таблицу' : 'Add table'}
                         </button>
-                      ))}
+                        <button
+                          type="button"
+                          className={`${appStyles.actionFab} ${appStyles.layoutCommentFab}`}
+                          onClick={() => setLayoutSettings({ id: activeLayout.id, focusComment: true })}
+                          aria-label={layoutComment ? t.editLayoutComment : t.addLayoutComment}
+                          title={layoutComment || t.addLayoutComment}
+                        >
+                          <CommentIcon />
+                          <span>{layoutComment || t.addLayoutComment}</span>
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Hide — removes the current selection (and its edges) from this view only */}
+                    {actionSelection.size > 0 && (
+                      <button className={`${appStyles.actionFab} ${appStyles.fabInWrap}`} onClick={hideSelected}>
+                        <span className={appStyles.createLayoutFabIcon}>⊘</span>
+                        {lang === 'ru' ? 'Скрыть' : 'Hide'}
+                        <span className={appStyles.createLayoutFabCount}>{actionSelection.size}</span>
+                      </button>
+                    )}
+
+                    {/* Show tables — only present while this view has hidden tables */}
+                    {currentHidden.size > 0 && (
+                      <button className={`${appStyles.actionFab} ${appStyles.fabInWrap}`} onClick={showHiddenTables}>
+                        <span className={appStyles.createLayoutFabIcon}>👁</span>
+                        {lang === 'ru' ? 'Показать таблицы' : 'Show tables'}
+                        <span className={appStyles.createLayoutFabCount}>{currentHidden.size}</span>
+                      </button>
+                    )}
+
+                    {actionSelection.size > 0 && (
+                      <button
+                        className={`${appStyles.actionFab} ${appStyles.actionFabDanger} ${appStyles.fabInWrap}`}
+                        onClick={activeLayout ? deleteSelectedFromLayout : () => deleteTables(actionSelection)}
+                        title={activeLayout ? t.deleteFromLayout : t.deleteFromSchema}
+                      >
+                        <span className={appStyles.createLayoutFabIcon}>🗑</span>
+                        {activeLayout ? t.removeFromLayout : t.delete}
+                        <span className={appStyles.createLayoutFabCount}>{actionSelection.size}</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Add-to-layout — quick-add the selection to any OTHER existing layout */}
+                  {actionSelection.size > 0 && (schema.layouts ?? []).some(l => l.id !== activeLayoutId) && (
+                    <div className={appStyles.addToLayoutWrap}>
+                      <button
+                        className={`${appStyles.createLayoutFab} ${appStyles.fabInWrap}`}
+                        onClick={() => setAddToLayoutOpen(o => !o)}
+                      >
+                        <span className={appStyles.createLayoutFabIcon}>⤵</span>
+                        {lang === 'ru' ? 'Добавить в слой' : 'Add to layout'}
+                        <span className={appStyles.createLayoutFabCount}>{actionSelection.size}</span>
+                      </button>
+                      {addToLayoutOpen && (
+                        <div className={appStyles.addToLayoutMenu}>
+                          {(schema.layouts ?? []).filter(l => l.id !== activeLayoutId).map(l => (
+                            <button
+                              key={l.id}
+                              className={appStyles.addToLayoutItem}
+                              onClick={() => {
+                                addTablesToLayout([...actionSelection], l.id)
+                                setAddToLayoutOpen(false)
+                                setSelectedTables(new Set()); setHighlightTable(null)
+                              }}
+                            >
+                              <span>{l.name}</span>
+                              <span className={appStyles.addToLayoutItemCount}>{l.tables.length}</span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
@@ -1974,17 +1998,18 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
         return <TableEditor key={editorState} table={editedTable} schema={schema} lang={lang} onSave={handleEditorSave} onClose={() => setEditorState(null)} />
       })()}
 
-      {layoutSettingsId !== null && (() => {
-        const layout = schema.layouts?.find(l => l.id === layoutSettingsId)
+      {layoutSettings && (() => {
+        const layout = schema.layouts?.find(l => l.id === layoutSettings.id)
         if (!layout) return null
         return (
           <LayoutSettingsModal
             key={layout.id}
             layout={layout}
             lang={lang}
-            onRename={name => renameLayout(layout.id, name)}
+            focusComment={layoutSettings.focusComment}
+            onSave={(name, comment) => saveLayoutSettings(layout.id, name, comment)}
             onDelete={() => deleteLayout(layout.id)}
-            onClose={() => setLayoutSettingsId(null)}
+            onClose={() => setLayoutSettings(null)}
           />
         )
       })()}
@@ -2003,29 +2028,48 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
   )
 }
 
-function LayoutSettingsModal({ layout, lang, onRename, onDelete, onClose }: {
+function LayoutSettingsModal({ layout, lang, focusComment = false, onSave, onDelete, onClose }: {
   layout: Layout
   lang: Lang
-  onRename: (name: string) => void
+  focusComment?: boolean
+  onSave: (name: string, comment: string) => void
   onDelete: () => void
   onClose: () => void
 }) {
+  const id = useId()
   const [name, setName] = useState(layout.name)
-  const save = () => { onRename(name); onClose() }
+  const [comment, setComment] = useState(layout.comment ?? '')
+  const save = () => {
+    if (!name.trim()) return
+    onSave(name, comment)
+    onClose()
+  }
   return (
     <div className={appStyles.layoutModalOverlay} onClick={onClose}>
-      <div className={appStyles.layoutModal} onClick={e => e.stopPropagation()}>
+      <div role="dialog" aria-modal="true" aria-labelledby={`${id}-title`} className={appStyles.layoutModal}
+        onClick={e => e.stopPropagation()}
+        onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }}>
         <div className={appStyles.layoutModalHeader}>
-          <span className={appStyles.layoutModalTitle}>{lang === 'ru' ? 'Настройки слоя' : 'Layout settings'}</span>
+          <span id={`${id}-title`} className={appStyles.layoutModalTitle}>{lang === 'ru' ? 'Настройки слоя' : 'Layout settings'}</span>
           <button className={appStyles.layoutModalClose} onClick={onClose}>×</button>
         </div>
-        <label className={appStyles.layoutModalLabel}>{lang === 'ru' ? 'Название' : 'Name'}</label>
+        <label htmlFor={`${id}-name`} className={appStyles.layoutModalLabel}>{lang === 'ru' ? 'Название' : 'Name'}</label>
         <input
+          id={`${id}-name`}
           className={appStyles.layoutModalInput}
           value={name}
           onChange={e => setName(e.target.value)}
           onKeyDown={e => { if (e.key === 'Enter') save() }}
-          autoFocus
+          autoFocus={!focusComment}
+        />
+        <label htmlFor={`${id}-comment`} className={appStyles.layoutModalLabel}>{T[lang].layoutComment}</label>
+        <textarea
+          id={`${id}-comment`}
+          className={`${appStyles.layoutModalInput} ${appStyles.layoutModalComment}`}
+          value={comment}
+          onChange={e => setComment(e.target.value)}
+          rows={3}
+          autoFocus={focusComment}
         />
         <div className={appStyles.layoutModalMeta}>
           {layout.tables.length} {lang === 'ru' ? 'таблиц' : 'tables'}
@@ -2036,7 +2080,7 @@ function LayoutSettingsModal({ layout, lang, onRename, onDelete, onClose }: {
           </button>
           <div className={appStyles.layoutModalFooterRight}>
             <button className={appStyles.layoutModalCancel} onClick={onClose}>{lang === 'ru' ? 'Отмена' : 'Cancel'}</button>
-            <button className={appStyles.layoutModalSave} onClick={save}>{lang === 'ru' ? 'Сохранить' : 'Save'}</button>
+            <button className={appStyles.layoutModalSave} onClick={save} disabled={!name.trim()}>{lang === 'ru' ? 'Сохранить' : 'Save'}</button>
           </div>
         </div>
       </div>

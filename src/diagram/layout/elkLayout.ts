@@ -10,8 +10,8 @@ const TAGS_HEIGHT = 32
 const ROW_WRAP = 3600
 const COMP_GAP_Y = 240
 
-function defaultNodeHeight(cols: number, hasTags: boolean) {
-  return HEADER_HEIGHT + (cols * COLUMN_HEIGHT) + 24 + (hasTags ? TAGS_HEIGHT : 0)
+function defaultNodeHeight(table: Table) {
+  return HEADER_HEIGHT + table.columns.length * COLUMN_HEIGHT + 24 + (table.type || table.tags?.length ? TAGS_HEIGHT : 0)
 }
 
 type NodePositions = Layout['positions']
@@ -83,8 +83,7 @@ export async function computeELKLayout(
     const portsByTable = buildPorts(tables)
 
     const children: ElkNode[] = tables.map(t => {
-      const hasTags = !!(t.tags && t.tags.length > 0)
-      const h = measuredHeights?.[t.name] ?? defaultNodeHeight(t.columns.length, hasTags)
+      const h = measuredHeights?.[t.name] ?? defaultNodeHeight(t)
       const ports = portsByTable.get(t.name)
       return {
         id: t.name,

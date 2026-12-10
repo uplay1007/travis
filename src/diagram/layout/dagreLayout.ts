@@ -1,5 +1,5 @@
 import dagre from '@dagrejs/dagre'
-import type { Schema } from '../../types/schema'
+import type { Schema, Table } from '../../types/schema'
 import { getComponents } from '../tableGraph'
 
 interface NodePos { id: string; x: number; y: number }
@@ -9,8 +9,8 @@ const ROW_WRAP = 3200  // px — wrap to next row after this width
 const COMP_GAP_X = 180
 const COMP_GAP_Y = 200
 
-function nodeHeight(colCount: number): number {
-  return 44 + colCount * 32
+function nodeHeight(table: Table): number {
+  return 44 + table.columns.length * 32 + (table.type || table.tags?.length ? 32 : 0)
 }
 
 // Layout one component with dagre TB
@@ -25,7 +25,7 @@ function layoutComponent(tables: Schema['tables']): NodePos[] {
   })
   g.setDefaultEdgeLabel(() => ({}))
 
-  tables.forEach(t => g.setNode(t.name, { width: NODE_WIDTH, height: nodeHeight(t.columns.length) }))
+  tables.forEach(t => g.setNode(t.name, { width: NODE_WIDTH, height: nodeHeight(t) }))
 
   const added = new Set<string>()
   for (const t of tables) {
@@ -41,7 +41,7 @@ function layoutComponent(tables: Schema['tables']): NodePos[] {
 
   return tables.map(t => {
     const n = g.node(t.name)
-    return { id: t.name, x: n.x - NODE_WIDTH / 2, y: n.y - nodeHeight(t.columns.length) / 2 }
+    return { id: t.name, x: n.x - NODE_WIDTH / 2, y: n.y - nodeHeight(t) / 2 }
   })
 }
 
@@ -59,7 +59,7 @@ export function computeLayout(schema: Schema): NodePos[] {
     const minY = Math.min(...positions.map(p => p.y))
     const maxX = Math.max(...positions.map(p => p.x)) + NODE_WIDTH
     const maxY = Math.max(...positions.map(p => p.y)) +
-      nodeHeight(Math.max(...tables.map(t => t.columns.length)))
+      Math.max(...tables.map(nodeHeight))
 
     const w = maxX - minX
     const h = maxY - minY
