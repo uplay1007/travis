@@ -23,11 +23,29 @@
 .heading {
   display: block;
   font-family: monospace;
-  font-size: 13px;
+  font-size: 1em;
   font-weight: 650;
 }
 
 .description {
   margin-top: 5px;
   color: var(--text-secondary);
+}
+
+.cardTooltip { max-width: calc(100vw - 24px); }
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 5px;
+}
+
+.tags span {
+  max-width: 100%;
+  border-radius: 4px;
+  background: rgba(99, 102, 241, 0.12);
+  color: var(--text-secondary);
+  padding: 1px 5px;
+  font-size: 0.9em;
 }

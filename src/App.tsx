@@ -55,7 +55,6 @@ import { DialogProvider, useDialog } from './contexts/DialogContext'
 import { Logo } from './components/ui/Logo'
 import { RepositoryLink } from './components/ui/RepositoryLink'
 import { ThemeSwitch } from './components/ui/ThemeSwitch'
-import { CommentIcon } from './components/ui/CommentTooltip'
 import appStyles from './App.module.css'
 
 const NODE_TYPES = { table: TableNode }
@@ -318,7 +317,7 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
   // per-view key used to scope the tag filter and hidden-table set below
   const viewKey = activeLayoutId ?? '__all__'
   const [layoutsOpen, setLayoutsOpen] = useState(false)
-  const [layoutSettings, setLayoutSettings] = useState<{ id: string; focusComment?: boolean } | null>(null)
+  const [layoutSettings, setLayoutSettings] = useState<string | null>(null)
   const [addTablesOpen, setAddTablesOpen] = useState(false)
   const [addToLayoutOpen, setAddToLayoutOpen] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
@@ -382,30 +381,14 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
     setDslStatus(status)
   }, [])
   const [editorWidth, setEditorWidth] = useState(380)
-  const editorWidthRef = useRef(380)
-  useEffect(() => { editorWidthRef.current = editorWidth }, [editorWidth])
-  const isDraggingRef = useRef(false)
-  const dragStartXRef = useRef(0)
-  const dragStartWidthRef = useRef(0)
-
-  const handleResizeStart = useCallback((e: React.MouseEvent) => {
-    e.preventDefault()
-    isDraggingRef.current = true
-    dragStartXRef.current = e.clientX
-    dragStartWidthRef.current = editorWidthRef.current
-    const onMove = (ev: MouseEvent) => {
-      if (!isDraggingRef.current) return
-      const delta = ev.clientX - dragStartXRef.current
-      setEditorWidth(Math.max(200, Math.min(800, dragStartWidthRef.current + delta)))
-    }
-    const onUp = () => {
-      isDraggingRef.current = false
-      window.removeEventListener('mousemove', onMove)
-      window.removeEventListener('mouseup', onUp)
-    }
-    window.addEventListener('mousemove', onMove)
-    window.addEventListener('mouseup', onUp)
-  }, [])
+  const [sidebarWidth, setSidebarWidth] = useState(300)
+  const resizeStart = useRef({ x: 0, width: 0 })
+  const setPanelWidth = (width: number) => {
+    const limit = Math.min(800, window.innerWidth * 0.7)
+    const next = Math.min(limit, Math.max(200, width))
+    if (splitView) setEditorWidth(next)
+    else setSidebarWidth(next)
+  }
 
   const [highlightTable, setHighlightTable] = useState<string | null>(null)
   const [selectedTables, setSelectedTables] = useState<Set<string>>(new Set())
@@ -990,13 +973,13 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
     }
   }, [activeLayout, schema, showToast, lang, setLayoutPositions])
 
-  const saveLayoutSettings = useCallback((id: string, name: string, comment: string) => {
+  const saveLayoutSettings = useCallback((id: string, name: string) => {
     const current = schemaRef.current
     if (!current?.layouts?.some(l => l.id === id) || dslStatusRef.current.status !== 'idle') return
     const next = {
       ...current,
       layouts: current.layouts.map(l => l.id === id
-        ? { ...l, name: name.trim(), comment: comment.trim() ? comment : undefined }
+        ? { ...l, name: name.trim() }
         : l),
     }
     schemaRef.current = next
@@ -1691,7 +1674,7 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
                     >{l.locked ? '🔒' : '🔓'}</button>
                     <button
                       className={appStyles.layoutMenuBtn}
-                      onClick={e => { e.stopPropagation(); setLayoutsOpen(false); setLayoutSettings({ id: l.id }) }}
+                      onClick={e => { e.stopPropagation(); setLayoutsOpen(false); setLayoutSettings(l.id) }}
                       title={lang === 'ru' ? 'Настройки слоя' : 'Layout settings'}
                     >⋯</button>
                   </div>
@@ -1796,19 +1779,41 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
                     width={editorWidth}
                   />
                 </div>
-                <div className={appStyles.resizeHandle} onMouseDown={handleResizeStart} />
               </>
             ) : (
               <Sidebar
                 tables={schema.tables.filter(table => !pendingGlobal.has(table.name))}
                 lang={lang}
                 readOnly={canvasReadOnly}
+                width={sidebarWidth}
                 onLangToggle={() => setLang(l => l === 'en' ? 'ru' : 'en')}
                 onNew={() => setEditorState('new')}
                 onEdit={handleEdit}
                 onDelete={handleDelete}
               />
             )}
+            <div className={appStyles.resizeHandle}
+              role="separator" aria-orientation="vertical" tabIndex={0}
+              aria-label={splitView ? 'DSL' : (lang === 'ru' ? 'Список таблиц' : 'Table list')}
+              aria-valuenow={Math.round(splitView ? editorWidth : sidebarWidth)}
+              aria-valuemin={200} aria-valuemax={800}
+              onPointerDown={e => {
+                if (e.button !== 0) return
+                e.preventDefault()
+                e.currentTarget.setPointerCapture(e.pointerId)
+                resizeStart.current = { x: e.clientX, width: e.currentTarget.previousElementSibling!.getBoundingClientRect().width }
+              }}
+              onPointerMove={e => {
+                if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                  setPanelWidth(resizeStart.current.width + e.clientX - resizeStart.current.x)
+                }
+              }}
+              onKeyDown={e => {
+                if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+                e.preventDefault()
+                setPanelWidth(e.currentTarget.previousElementSibling!.getBoundingClientRect().width + (e.key === 'ArrowRight' ? 24 : -24))
+              }}
+            />
             <div ref={canvasAreaRef} className={appStyles.canvasArea}>
               {!canvasReadOnly && (
                 <div className={appStyles.canvasActions}>
@@ -1829,16 +1834,7 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
                           <span className={appStyles.createLayoutFabIcon} aria-hidden="true">＋</span>
                           {lang === 'ru' ? 'Добавить таблицу' : 'Add table'}
                         </button>
-                        <button
-                          type="button"
-                          className={`${appStyles.actionFab} ${appStyles.layoutCommentFab}`}
-                          onClick={() => setLayoutSettings({ id: activeLayout.id, focusComment: true })}
-                          aria-label={layoutComment ? t.editLayoutComment : t.addLayoutComment}
-                          title={layoutComment || t.addLayoutComment}
-                        >
-                          <CommentIcon />
-                          <span>{layoutComment || t.addLayoutComment}</span>
-                        </button>
+                        {layoutComment && <span className={appStyles.layoutComment} title={layoutComment}>{layoutComment}</span>}
                       </div>
                     )}
 
@@ -2002,15 +1998,14 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
       })()}
 
       {layoutSettings && (() => {
-        const layout = schema.layouts?.find(l => l.id === layoutSettings.id)
+        const layout = schema.layouts?.find(l => l.id === layoutSettings)
         if (!layout) return null
         return (
           <LayoutSettingsModal
             key={layout.id}
             layout={layout}
             lang={lang}
-            focusComment={layoutSettings.focusComment}
-            onSave={(name, comment) => saveLayoutSettings(layout.id, name, comment)}
+            onSave={name => saveLayoutSettings(layout.id, name)}
             onDelete={() => deleteLayout(layout.id)}
             onClose={() => setLayoutSettings(null)}
           />
@@ -2031,20 +2026,18 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
   )
 }
 
-function LayoutSettingsModal({ layout, lang, focusComment = false, onSave, onDelete, onClose }: {
+function LayoutSettingsModal({ layout, lang, onSave, onDelete, onClose }: {
   layout: Layout
   lang: Lang
-  focusComment?: boolean
-  onSave: (name: string, comment: string) => void
+  onSave: (name: string) => void
   onDelete: () => void
   onClose: () => void
 }) {
   const id = useId()
   const [name, setName] = useState(layout.name)
-  const [comment, setComment] = useState(layout.comment ?? '')
   const save = () => {
     if (!name.trim()) return
-    onSave(name, comment)
+    onSave(name)
     onClose()
   }
   return (
@@ -2063,16 +2056,7 @@ function LayoutSettingsModal({ layout, lang, focusComment = false, onSave, onDel
           value={name}
           onChange={e => setName(e.target.value)}
           onKeyDown={e => { if (e.key === 'Enter') save() }}
-          autoFocus={!focusComment}
-        />
-        <label htmlFor={`${id}-comment`} className={appStyles.layoutModalLabel}>{T[lang].layoutComment}</label>
-        <textarea
-          id={`${id}-comment`}
-          className={`${appStyles.layoutModalInput} ${appStyles.layoutModalComment}`}
-          value={comment}
-          onChange={e => setComment(e.target.value)}
-          rows={3}
-          autoFocus={focusComment}
+          autoFocus
         />
         <div className={appStyles.layoutModalMeta}>
           {layout.tables.length} {lang === 'ru' ? 'таблиц' : 'tables'}

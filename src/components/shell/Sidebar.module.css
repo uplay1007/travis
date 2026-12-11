@@ -3,7 +3,7 @@
   flex-direction: column;
   border-right: 1px solid rgba(var(--overlay-rgb), 0.1);
   flex-shrink: 0;
-  width: 300px;
+  max-width: 70vw;
   background: var(--bg-panel);
 }
 
@@ -142,6 +142,11 @@
 }
 
 .tableName {
+  text-align: left;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: inherit;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

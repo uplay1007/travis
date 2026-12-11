@@ -1,7 +1,7 @@
 import type { Layout, Table } from '../../types/schema'
 import { TABLE_TYPES } from '../../utils/tableTypes'
 import { neighborsOf } from '../tableGraph'
-import { COMPONENT_GAP_X } from '../spacing'
+import { placeRadially } from './radialLayout'
 import { compactDependencies } from './compactDependencies'
 import { forceDirectedLayout } from './forceDirectedLayout'
 import { computeELKLayout } from './elkLayout'
@@ -44,68 +44,6 @@ function placeTypeLanes(tables: Table[], sizes: Map<string, CardSize>): NodePosi
       width = Math.max(width, card.width)
     }
     x += width + 2 * CARD_GAP
-  }
-  return positions
-}
-
-function placeRadially(tables: Table[], sizes: Map<string, CardSize>, center: string): NodePositions {
-  const neighbors = neighborsOf(tables)
-  const positions: NodePositions = {}
-  const visited = new Set<string>()
-  const roots = [center, ...tables.map(t => t.name).sort((a, b) => neighbors.get(b)!.size - neighbors.get(a)!.size)]
-  let nextComponentX = 0
-  for (const root of roots) {
-    if (visited.has(root)) continue
-    let ring = [root]
-    visited.add(root)
-    const members: string[] = []
-    let radius = 0
-    let previousHalf = 0
-    const angles = new Map<string, number>()
-    const parent = new Map<string, string>()
-    while (ring.length) {
-      // Bounding circles account for wide and tall cards in every view mode.
-      const half = Math.max(...ring.map(name => {
-        const card = sizes.get(name)!
-        return Math.hypot(card.width, card.height) / 2
-      }))
-      const step = 2 * Math.PI / ring.length
-      if (members.length) {
-        const chordRadius = ring.length > 1 ? (half + CARD_GAP / 2) / Math.sin(step / 2) : 0
-        radius = Math.max(radius + previousHalf + half + CARD_GAP, chordRadius)
-      }
-
-      // Rotate the ring toward its parents while keeping siblings together.
-      let cos = 0, sin = 0
-      ring.forEach((name, i) => {
-        const p = parent.get(name)
-        if (!p || p === root) return
-        const delta = angles.get(p)! - i * step
-        cos += Math.cos(delta)
-        sin += Math.sin(delta)
-      })
-      const rotation = Math.hypot(cos, sin) > 0.001 ? Math.atan2(sin, cos) : 0
-      const next: string[] = []
-      ring.forEach((name, i) => {
-        const angle = rotation + i * step
-        angles.set(name, angle)
-        const card = sizes.get(name)!
-        positions[name] = { x: radius * Math.cos(angle) - card.width / 2, y: radius * Math.sin(angle) - card.height / 2 }
-        members.push(name)
-        for (const n of neighbors.get(name)!) {
-          if (visited.has(n)) continue
-          visited.add(n)
-          parent.set(n, name)
-          next.push(n)
-        }
-      })
-      previousHalf = half
-      ring = next
-    }
-    const left = Math.min(...members.map(name => positions[name].x))
-    const right = Math.max(...members.map(name => positions[name].x + sizes.get(name)!.width))
-    for (const name of members) positions[name].x += nextComponentX - left
-    nextComponentX += right - left + COMPONENT_GAP_X
   }
   return positions
 }

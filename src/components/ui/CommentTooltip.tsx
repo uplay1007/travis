@@ -10,6 +10,8 @@ export function CommentIcon() {
   )
 }
 
+export const TABLE_HOVER_DELAY = 500
+
 export function useCommentTooltip() {
   const timer = useRef<ReturnType<typeof setTimeout>>()
   const [open, setOpen] = useState(false)
@@ -34,11 +36,13 @@ export function useCommentTooltip() {
   return { open, show, close, hideSoon }
 }
 
-export function CommentTooltip({ anchor, id, heading, comment, onDismiss, onPointerEnter, onPointerLeave }: {
+export function CommentTooltip({ anchor, id, heading, comment, tags, aboveCard = false, onDismiss, onPointerEnter, onPointerLeave }: {
   anchor: RefObject<HTMLElement>
   id: string
   heading?: string
   comment?: string
+  tags?: string[]
+  aboveCard?: boolean
   onDismiss: () => void
   onPointerEnter: () => void
   onPointerLeave: () => void
@@ -52,9 +56,32 @@ export function CommentTooltip({ anchor, id, heading, comment, onDismiss, onPoin
 
     const position = () => {
       const rect = element.getBoundingClientRect()
-      const { width, height } = popup.getBoundingClientRect()
       const margin = 12
       const gap = 8
+      if (aboveCard) {
+        const above = rect.top - gap - margin
+        const below = window.innerHeight - rect.bottom - gap - margin
+        popup.style.width = `${Math.min(rect.width, window.innerWidth - 2 * margin)}px`
+        const scale = rect.width / (element.offsetWidth || rect.width)
+        popup.style.fontSize = `${Math.max(13, Math.min(24, 13 * scale))}px`
+        popup.style.maxHeight = ''
+        const naturalHeight = popup.getBoundingClientRect().height
+        const onTop = above >= naturalHeight || above >= below
+        const room = onTop ? above : below
+        if (room >= 40) {
+          popup.style.visibility = ''
+          popup.style.maxHeight = `${Math.min(room, window.innerHeight * 0.6)}px`
+          const box = popup.getBoundingClientRect()
+          popup.style.left = `${Math.max(margin, Math.min(rect.left, window.innerWidth - margin - box.width))}px`
+          popup.style.top = `${onTop ? rect.top - gap - box.height : rect.bottom + gap}px`
+          return
+        }
+        // A zoomed card can span the full viewport height. Use the open side.
+        const sideRoom = Math.max(rect.left, window.innerWidth - rect.right) - gap - margin
+        popup.style.visibility = sideRoom < 40 ? 'hidden' : ''
+        popup.style.width = `${Math.max(0, Math.min(rect.width, sideRoom))}px`
+      }
+      const { width, height } = popup.getBoundingClientRect()
       const maxX = window.innerWidth - width - margin
       const maxY = window.innerHeight - height - margin
       let x = rect.right + gap
@@ -92,14 +119,14 @@ export function CommentTooltip({ anchor, id, heading, comment, onDismiss, onPoin
       window.removeEventListener('wheel', closeOnZoom, true)
       window.removeEventListener('keydown', closeOnEscape)
     }
-  }, [anchor, heading, comment, onDismiss])
+  }, [anchor, heading, comment, tags, aboveCard, onDismiss])
 
   return createPortal(
     <div
       ref={popupRef}
       id={id}
       role="tooltip"
-      className={styles.tooltip}
+      className={aboveCard ? `${styles.tooltip} ${styles.cardTooltip}` : styles.tooltip}
       onPointerEnter={onPointerEnter}
       onPointerLeave={onPointerLeave}
       onPointerDown={event => event.stopPropagation()}
@@ -107,6 +134,9 @@ export function CommentTooltip({ anchor, id, heading, comment, onDismiss, onPoin
       onWheel={event => event.stopPropagation()}
     >
       {heading && <strong className={styles.heading}>{heading}</strong>}
+      {!!tags?.length && <div className={styles.tags}>
+        {tags.map(tag => <span key={tag}>#{tag}</span>)}
+      </div>}
       {comment && <div className={heading ? styles.description : undefined}>{comment}</div>}
     </div>,
     document.body,
