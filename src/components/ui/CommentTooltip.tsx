@@ -54,32 +54,45 @@ export function CommentTooltip({ anchor, id, heading, comment, tags, aboveCard =
     const popup = popupRef.current
     if (!element || !popup) return
 
+    const viewport = aboveCard ? element.closest('.react-flow__viewport') : null
     const position = () => {
       const rect = element.getBoundingClientRect()
       const margin = 12
       const gap = 8
-      if (aboveCard) {
-        const above = rect.top - gap - margin
-        const below = window.innerHeight - rect.bottom - gap - margin
-        popup.style.width = `${Math.min(rect.width, window.innerWidth - 2 * margin)}px`
-        const scale = rect.width / (element.offsetWidth || rect.width)
-        popup.style.fontSize = `${Math.max(13, Math.min(24, 13 * scale))}px`
-        popup.style.maxHeight = ''
-        const naturalHeight = popup.getBoundingClientRect().height
-        const onTop = above >= naturalHeight || above >= below
-        const room = onTop ? above : below
-        if (room >= 40) {
-          popup.style.visibility = ''
-          popup.style.maxHeight = `${Math.min(room, window.innerHeight * 0.6)}px`
-          const box = popup.getBoundingClientRect()
-          popup.style.left = `${Math.max(margin, Math.min(rect.left, window.innerWidth - margin - box.width))}px`
-          popup.style.top = `${onTop ? rect.top - gap - box.height : rect.bottom + gap}px`
-          return
+      if (aboveCard && viewport) {
+        const zoom = new DOMMatrixReadOnly(getComputedStyle(viewport).transform).a
+        const space = gap * zoom
+        const above = rect.top - space - margin
+        const below = window.innerHeight - rect.bottom - space - margin
+        const onTop = above >= rect.height || above >= below
+        const verticalRoom = Math.max(above, below)
+        const width = Math.min(rect.width, window.innerWidth - 2 * margin)
+        let height = rect.height
+        let x = rect.left
+        let y: number
+        if (verticalRoom >= Math.min(height, 40 * zoom)) {
+          height = Math.min(height, onTop ? above : below)
+          y = onTop ? rect.top - space - height : rect.bottom + space
+        } else {
+          // A tall card may occupy the full viewport height. Keep the preview beside it.
+          const rightRoom = window.innerWidth - margin - rect.right - space
+          const leftRoom = rect.left - space - margin
+          if (Math.max(rightRoom, leftRoom) < width) {
+            popup.style.visibility = 'hidden'
+            return
+          }
+          x = rightRoom >= width ? rect.right + space : rect.left - space - width
+          height = Math.min(height, window.innerHeight - 2 * margin)
+          y = Math.max(margin, Math.min(rect.top, window.innerHeight - margin - height))
         }
-        // A zoomed card can span the full viewport height. Use the open side.
-        const sideRoom = Math.max(rect.left, window.innerWidth - rect.right) - gap - margin
-        popup.style.visibility = sideRoom < 40 ? 'hidden' : ''
-        popup.style.width = `${Math.max(0, Math.min(rect.width, sideRoom))}px`
+        // Size the entire panel in diagram units, then apply the canvas zoom once.
+        popup.style.visibility = ''
+        popup.style.width = `${width / zoom}px`
+        popup.style.height = `${height / zoom}px`
+        popup.style.transform = `scale(${zoom})`
+        popup.style.left = `${Math.max(margin, Math.min(x, window.innerWidth - margin - width))}px`
+        popup.style.top = `${y}px`
+        return
       }
       const { width, height } = popup.getBoundingClientRect()
       const maxX = window.innerWidth - width - margin
@@ -110,9 +123,15 @@ export function CommentTooltip({ anchor, id, heading, comment, tags, aboveCard =
     window.addEventListener('resize', position)
     window.addEventListener('scroll', position, true)
     window.addEventListener('pointerdown', closeOutside, true)
-    window.addEventListener('wheel', closeOnZoom, true)
+    const moves = viewport && new MutationObserver(position)
+    if (viewport) moves?.observe(viewport, { attributes: true, attributeFilter: ['style'] })
+    const resize = aboveCard && new ResizeObserver(position)
+    if (resize) resize.observe(element)
+    if (!aboveCard) window.addEventListener('wheel', closeOnZoom, true)
     window.addEventListener('keydown', closeOnEscape)
     return () => {
+      moves?.disconnect()
+      if (resize) resize.disconnect()
       window.removeEventListener('resize', position)
       window.removeEventListener('scroll', position, true)
       window.removeEventListener('pointerdown', closeOutside, true)

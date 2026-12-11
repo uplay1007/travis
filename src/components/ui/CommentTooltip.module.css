@@ -32,7 +32,11 @@
   color: var(--text-secondary);
 }
 
-.cardTooltip { max-width: calc(100vw - 24px); }
+.cardTooltip {
+  max-width: none;
+  max-height: none;
+  transform-origin: top left;
+}
 
 .tags {
   display: flex;

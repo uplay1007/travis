@@ -217,7 +217,6 @@ export const TableNode = memo(({ data }: NodeProps) => {
       onPointerDownCapture={event => {
         if (event.currentTarget.contains(event.target as Node)) tip.close()
       }}
-      onWheel={tip.close}
       style={{ '--accent': accent, '--accent-glow': `${accent}55`, '--accent-glow2': `${accent}44` } as React.CSSProperties}
     >
       {/* One generic connection point per side of the whole card, not per
