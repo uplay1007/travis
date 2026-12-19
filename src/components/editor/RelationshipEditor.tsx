@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Lang } from '../../i18n'
 import type { Cardinality, Column, Ends, Table } from '../../types/schema'
-import { inferEnds, relationSuffix } from '../../utils/cardinality'
+import { formatRelation } from '../../utils/relationChecks'
+import { inferEnds } from '../../utils/cardinality'
 import styles from './RelationshipEditor.module.css'
 
 const choices: Record<Cardinality, Record<Lang, string>> = {
@@ -52,10 +53,10 @@ export function RelationshipEditor({ lang, table, column, onSave, onClose }: Pro
     <form onSubmit={event => { event.preventDefault(); onSave(ends.source || ends.target ? ends : undefined) }}>
       <h2 id="relationship-title">{ru ? 'Редактировать связь' : 'Edit relationship'}</h2>
       <div className={styles.pickers}>
-        {picker('source', source)}
-        {picker('target', target)}
+        {fk.reversed ? picker('target', target) : picker('source', source)}
+        {fk.reversed ? picker('source', source) : picker('target', target)}
       </div>
-      <pre>{source} &gt; {target}{relationSuffix(ends)}</pre>
+      <pre>{formatRelation(table.name, column.name, { ...fk, ends })}</pre>
       <p>{ru ? 'Ручные значения меняют диаграмму. Ограничения SQL сохраняются.' :
         'Manual values change the diagram only. SQL constraints stay unchanged.'}</p>
       <footer>

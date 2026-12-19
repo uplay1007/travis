@@ -221,3 +221,42 @@
   margin-left: 1ch;
   pointer-events: none;
 }
+
+.header { flex-wrap: wrap; }
+.root { --warning: #fbbf55; }
+:global([data-theme='light']) .root { --warning: #784300; }
+.warningToggle, .warnings b { color: var(--warning); font-size: 12px; }
+.warningToggle {
+  border-radius: 6px;
+  padding: 3px 7px;
+  background: #e9a12020;
+  font-weight: 600;
+}
+.warningToggle span { color: var(--text-muted); font-weight: 400; }
+.warnings {
+  max-height: 36%;
+  overflow: auto;
+  background: var(--bg-panel);
+  font-size: 12px;
+  color: var(--text-secondary);
+  scrollbar-width: thin;
+}
+.warnings li { padding: 10px 12px; border-bottom: 1px solid #e9a12040; }
+.warnings li[data-muted=true] b { color: var(--text-muted); }
+.jump { display: grid; gap: 3px; text-align: left; width: 100%; }
+.jump:hover b { text-decoration: underline; }
+.jump code { overflow-wrap: anywhere; min-width: 0; color: var(--text-bright); }
+.warnings p { margin: 5px 0 8px; }
+.warnings li > div { display: flex; gap: 6px; justify-content: flex-end; align-items: center; }
+.warnings li > div button, .fix {
+  border: 1px solid rgba(var(--overlay-rgb), .16);
+  border-radius: 6px;
+  padding: 4px 7px;
+  font-size: 11px;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.warnings li > div button:hover, .fix:hover { background: rgba(var(--overlay-rgb), .08); }
+.fix { margin-right: auto; background: #6366f11c; }
+.warnings button:disabled { opacity: .5; cursor: not-allowed; }

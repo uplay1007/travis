@@ -1,9 +1,9 @@
-import { parseEnds, relationSuffix } from './cardinality'
+import { formatRelation, parseRelation, currentIgnores } from './relationChecks'
 import type { Schema, Table, Column, Layout, TableType, ViewMode } from '../types/schema'
 import { tagColor } from './colors'
 
 // ── Public JSON format ─────────────────────────────────────────────────────
-// A human-readable structure split into four sections. Foreign keys live only
+// A human-readable structure with four sections and optional IgnoredWarnings. Foreign keys live only
 // in Relations (not duplicated on columns); groups are derived from tags.
 
 export interface StructuredColumn {
@@ -35,6 +35,7 @@ export interface StructuredGroup {
 export interface StructuredSchema {
   Tables: StructuredTable[]
   Relations: string[]
+  IgnoredWarnings?: string[]
   Layouts: StructuredLayout[]
   Groups: StructuredGroup[]
 }
@@ -64,7 +65,7 @@ export function schemaToStructured(schema: Schema, masterPositions: Record<strin
   const Relations: string[] = []
   for (const t of schema.tables) {
     for (const c of t.columns) {
-      if (c.foreignKey) Relations.push(`${t.name}.${c.name} > ${c.foreignKey.table}.${c.foreignKey.column}${relationSuffix(c.foreignKey.ends)}`)
+      if (c.foreignKey) Relations.push(formatRelation(t.name, c.name, c.foreignKey))
     }
   }
 
@@ -105,10 +106,10 @@ export function schemaToStructured(schema: Schema, masterPositions: Record<strin
     tables,
   }))
 
-  return { Tables, Relations, Layouts, Groups }
+  const ignored = currentIgnores(schema)
+  return { Tables, Relations, Layouts, Groups, ...(ignored.length && { IgnoredWarnings: ignored }) }
 }
 
-const REL_RE = /^\s*(\w+)\.(\w+)\s*>\s*(\w+)\.(\w+)(?:\s+(.+?))?\s*$/
 
 export function structuredToSchema(raw: StructuredSchema): Schema {
   if (!Array.isArray(raw.Tables)) throw new Error('Expected a "Tables" array')
@@ -134,12 +135,11 @@ export function structuredToSchema(raw: StructuredSchema): Schema {
   const byName = new Map(tables.map(t => [t.name, t]))
 
   for (const rel of (raw.Relations ?? [])) {
-    const m = REL_RE.exec(rel)
-    if (!m) continue
-    const [, childTable, childCol, parentTable, parentCol, suffix] = m
-    const ends = parseEnds(suffix)
-    const col = byName.get(childTable)?.columns.find(c => c.name === childCol)
-    if (col) col.foreignKey = { table: parentTable, column: parentCol, ...(ends && { ends }) }
+    const parsed = parseRelation(rel)
+    if (!parsed || parsed.ends === null) throw new Error('Invalid relation: ' + rel)
+    const { sT, sC, tT, tC, ends, reversed } = parsed
+    const col = byName.get(sT)?.columns.find(c => c.name === sC)
+    if (col) col.foreignKey = { table: tT, column: tC, ...(ends && { ends }), ...(reversed && { reversed }) }
   }
 
   for (const g of (raw.Groups ?? [])) {
@@ -162,5 +162,6 @@ export function structuredToSchema(raw: StructuredSchema): Schema {
 
   const schema: Schema = { tables }
   if (layouts.length) schema.layouts = layouts
+  if (Array.isArray(raw.IgnoredWarnings)) schema.ignoredWarnings = currentIgnores({ tables, ignoredWarnings: raw.IgnoredWarnings })
   return schema
 }
