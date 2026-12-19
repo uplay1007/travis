@@ -22,7 +22,7 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  background: #6366f1;
+  background: var(--primary-action, #6366f1);
   border: none;
   cursor: pointer;
   transition: filter 0.15s, transform 0.1s;
@@ -173,14 +173,14 @@
   padding: 0 4px;
   border-radius: 4px;
   background: rgba(99, 102, 241, 0.1);
-  color: rgba(165, 180, 252, 0.8);
+  color: var(--accent-text, rgba(165, 180, 252, 0.8));
   border: 1px solid rgba(99, 102, 241, 0.1);
 }
 
 .colCount {
   font-size: 11px;
   font-weight: 500;
-  color: #6b7280;
+  color: var(--detail-text, #6b7280);
   background: rgba(var(--overlay-rgb), 0.06);
   padding: 2px 7px;
   border-radius: 6px;
@@ -204,7 +204,7 @@
 .editBtn {
   font-size: 15px;
   padding: 2px 5px;
-  color: #6b7280;
+  color: var(--detail-text, #6b7280);
   border-radius: 8px;
   background: none;
   border: none;
@@ -219,7 +219,7 @@
 .deleteBtn {
   font-size: 15px;
   padding: 2px 5px;
-  color: #6b7280;
+  color: var(--detail-text, #6b7280);
   border-radius: 8px;
   background: none;
   border: none;

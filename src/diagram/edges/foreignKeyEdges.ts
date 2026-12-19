@@ -39,7 +39,7 @@ export function foreignKeyEdges(tables: Table[]): Edge[] {
         targetHandle: 'left',
         data: {
           label: `${col.name} → ${col.foreignKey.column}`,
-          color: '#4b5563',
+          color: '#959aa1',
           relType: getRelType(table, col),
           sourceColor: tableAccent(table),
           targetColor: tableAccent(targetTable),

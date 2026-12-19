@@ -4,13 +4,6 @@
   box-sizing: border-box;
 }
 
-/* ── Theme tokens ─────────────────────────────────────────────────────
-   Dark is the default (matches the app's original hardcoded palette).
-   Light overrides flip surfaces/borders/text; saturated accent, badge,
-   and status colors (indigo, amber, cyan, green, red) stay constant
-   across themes by design — brand/semantic color, not a surface tone.
-   Shadows are left as literal black rgba() in both themes (a dark,
-   soft shadow reads correctly under light UI too). */
 :root {
   --bg-page: #0f1117;
   --bg-page-rgb: 15, 17, 23;
@@ -30,19 +23,26 @@
 }
 
 :root[data-theme='light'] {
-  --bg-page: #f4f5f7;
-  --bg-page-rgb: 244, 245, 247;
-  --bg-panel: #ffffff;
-  --bg-card: #ffffff;
-  --bg-card-rgb: 255, 255, 255;
-  --bg-input: #eef0f3;
-
-  --overlay-rgb: 0, 0, 0;
-
-  --text-bright: #111827;
-  --text-secondary: #374151;
-  --text-muted: #4b5563;
-  --text-on-surface: #111827;
+  --bg-page: #cccdce;
+  --bg-page-rgb: 168, 169, 170;
+  --bg-panel: #cccdce;
+  --bg-card: #e0e3e6;
+  --bg-card-rgb: 224, 227, 230;
+  --bg-input: #d9dde1;
+  --overlay-rgb: 35, 48, 65;
+  --text-bright: #222f3e;
+  --text-secondary: #303e50;
+  --text-muted: #414f60;
+  --text-on-surface: #1d2938;
+  --surface-shadow: 0 1px 3px rgb(26 39 52 / 10%), 0 5px 12px rgb(26 39 52 / 9%);
+  --accent-text: #3a437b;
+  --tag-surface: #d4d9de;
+  --detail-text: #455368;
+  --controls-surface: var(--bg-card);
+  --controls-border: #8d969e;
+  --edge-ink: #384858;
+  --edge-label: #202c39;
+  --primary-action: #505da1;
 }
 
 html, body, #root {
