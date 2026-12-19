@@ -5,7 +5,7 @@ import { HighlightCtx } from '../../contexts/highlight'
 import { EdgeHoverCtx } from '../../contexts/edgeHover'
 import { ViewModeCtx } from '../../contexts/viewMode'
 import { T } from '../../i18n'
-import { CommentIcon, CommentTooltip, useCommentTooltip } from '../ui/CommentTooltip'
+import { CommentIcon, CommentTooltip, TABLE_HOVER_DELAY, useCommentTooltip } from '../ui/CommentTooltip'
 import type { Table, Column, TableType } from '../../types/schema'
 import styles from './TableNode.module.css'
 
@@ -190,7 +190,7 @@ export const TableNode = memo(({ data }: NodeProps) => {
       return
     }
     const previous = relatedTarget instanceof Element ? relatedTarget : null
-    if (!currentTarget.contains(previous) || previous?.closest('[data-column-comment]')) tip.show(500)
+    if (!currentTarget.contains(previous) || previous?.closest('[data-column-comment]')) tip.show(TABLE_HOVER_DELAY)
   }
 
   const leaveTable = () => {
@@ -217,7 +217,6 @@ export const TableNode = memo(({ data }: NodeProps) => {
       onPointerDownCapture={event => {
         if (event.currentTarget.contains(event.target as Node)) tip.close()
       }}
-      onWheel={tip.close}
       style={{ '--accent': accent, '--accent-glow': `${accent}55`, '--accent-glow2': `${accent}44` } as React.CSSProperties}
     >
       {/* One generic connection point per side of the whole card, not per
@@ -299,6 +298,8 @@ export const TableNode = memo(({ data }: NodeProps) => {
       {tip.open && (
         <CommentTooltip
           anchor={card}
+          aboveCard
+          tags={table.tags}
           id={tooltipId}
           heading={table.name}
           comment={table.comment?.trim() ? table.comment : undefined}
