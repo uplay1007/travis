@@ -1,3 +1,4 @@
+import { parseEnds, relationSuffix } from './cardinality'
 import type { Schema, Table, Column, Layout, TableType, ViewMode } from '../types/schema'
 import { tagColor } from './colors'
 
@@ -63,7 +64,7 @@ export function schemaToStructured(schema: Schema, masterPositions: Record<strin
   const Relations: string[] = []
   for (const t of schema.tables) {
     for (const c of t.columns) {
-      if (c.foreignKey) Relations.push(`${t.name}.${c.name} > ${c.foreignKey.table}.${c.foreignKey.column}`)
+      if (c.foreignKey) Relations.push(`${t.name}.${c.name} > ${c.foreignKey.table}.${c.foreignKey.column}${relationSuffix(c.foreignKey.ends)}`)
     }
   }
 
@@ -107,7 +108,7 @@ export function schemaToStructured(schema: Schema, masterPositions: Record<strin
   return { Tables, Relations, Layouts, Groups }
 }
 
-const REL_RE = /^\s*(\w+)\.(\w+)\s*>\s*(\w+)\.(\w+)\s*$/
+const REL_RE = /^\s*(\w+)\.(\w+)\s*>\s*(\w+)\.(\w+)(?:\s+(.+?))?\s*$/
 
 export function structuredToSchema(raw: StructuredSchema): Schema {
   if (!Array.isArray(raw.Tables)) throw new Error('Expected a "Tables" array')
@@ -135,9 +136,10 @@ export function structuredToSchema(raw: StructuredSchema): Schema {
   for (const rel of (raw.Relations ?? [])) {
     const m = REL_RE.exec(rel)
     if (!m) continue
-    const [, childTable, childCol, parentTable, parentCol] = m
+    const [, childTable, childCol, parentTable, parentCol, suffix] = m
+    const ends = parseEnds(suffix)
     const col = byName.get(childTable)?.columns.find(c => c.name === childCol)
-    if (col) col.foreignKey = { table: parentTable, column: parentCol }
+    if (col) col.foreignKey = { table: parentTable, column: parentCol, ...(ends && { ends }) }
   }
 
   for (const g of (raw.Groups ?? [])) {

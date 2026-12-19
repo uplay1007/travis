@@ -1,3 +1,4 @@
+import { parseEnds, relationSuffix, inferEnds, simpleEnds } from './cardinality'
 import type { Schema, Table, Column, Layout } from '../types/schema'
 import { isForeignKeyTarget } from './foreignKeys'
 import { TABLE_TYPES } from './tableTypes'
@@ -74,6 +75,7 @@ function columnTypeError(type: string): string | undefined {
 
 export interface DSLDiagnostic { line: number; message: string }
 export interface DSLResult {
+  autoRelations: Map<number, string>
   schema: Schema
   diagnostics: DSLDiagnostic[]
   // present only when a Layout "All tables" block was found in the text —
@@ -110,7 +112,7 @@ export function schemaToDSL(schema: Schema, masterPositions: Record<string, { x:
   const rels: string[] = []
   for (const t of schema.tables) {
     for (const c of t.columns) {
-      if (c.foreignKey) rels.push(`  ${t.name}.${c.name} > ${c.foreignKey.table}.${c.foreignKey.column}`)
+      if (c.foreignKey) rels.push(`  ${t.name}.${c.name} > ${c.foreignKey.table}.${c.foreignKey.column}${relationSuffix(c.foreignKey.ends)}`)
     }
   }
 
@@ -140,7 +142,7 @@ export function schemaToDSL(schema: Schema, masterPositions: Record<string, { x:
 }
 
 // ── DSL text → Schema + diagnostics ────────────────────────────────────────
-const REL_RE = /^([A-Za-z_]\w*)\.([A-Za-z_]\w*)\s*>\s*([A-Za-z_]\w*)\.([A-Za-z_]\w*)$/
+const REL_RE = /^([A-Za-z_]\w*)\.([A-Za-z_]\w*)\s*>\s*([A-Za-z_]\w*)\.([A-Za-z_]\w*)(?:\s+(.+?))?\s*$/
 const SETTING_RE = /^([A-Za-z_]\w*)\s*:\s*([\s\S]*)$/
 
 function parseQuotedComment(value: string): string | undefined {
@@ -315,11 +317,17 @@ export function dslToSchema(text: string, prevSchema?: Schema): DSLResult {
     diagnostics.push({ line: blockStart, message: `Unclosed ${mode} block — expected "}"` })
   }
 
+  const autoRelations = new Map<number, string>()
   // validate relations against the parsed tables
   for (const { line, text: rel } of relLines) {
     const m = REL_RE.exec(rel)
     if (!m) { diagnostics.push({ line, message: `Invalid relation — expected "table.column > table.column"` }); continue }
-    const [, sT, sC, tT, tC] = m
+    const [, sT, sC, tT, tC, suffix] = m
+    const ends = parseEnds(suffix)
+    if (ends === null) {
+      diagnostics.push({ line, message: 'Invalid cardinality. Use n:1, 1:1, n:m, auto:0..1 or 0..N:1..1' })
+      continue
+    }
     const src = byName.get(sT)
     if (!src) { diagnostics.push({ line, message: `Unknown table "${sT}"` }); continue }
     const srcCol = src.columns.find(c => c.name === sC)
@@ -344,7 +352,11 @@ export function dslToSchema(text: string, prevSchema?: Schema): DSLResult {
       diagnostics.push({ line, message })
       continue
     }
-    srcCol.foreignKey = { table: tT, column: tC }
+    if (!suffix) {
+      const pair = simpleEnds(inferEnds(src, srcCol))
+      autoRelations.set(line, pair.source + ':' + pair.target)
+    }
+    srcCol.foreignKey = { table: tT, column: tC, ...(ends && { ends }) }
   }
 
   // validate layout position lines against the parsed tables
@@ -403,5 +415,5 @@ export function dslToSchema(text: string, prevSchema?: Schema): DSLResult {
 
   const schema: Schema = { tables }
   if (layouts.length) schema.layouts = layouts
-  return { schema, diagnostics, masterPositions }
+  return { schema, diagnostics, masterPositions, autoRelations }
 }

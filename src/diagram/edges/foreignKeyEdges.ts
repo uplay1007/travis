@@ -1,19 +1,8 @@
+import { inferEnds } from '../../utils/cardinality'
 import type { Edge } from '@xyflow/react'
-import type { Column, Table } from '../../types/schema'
+import type { Table } from '../../types/schema'
 import { tableAccent } from '../../utils/colors'
 import type { OrthoEdgeData } from './OrthoEdge'
-
-function getRelType(table: Table, col: Column): '1:1' | '1:N' | 'N:M' {
-  // A single-column primary key is unique. In a junction table, each
-  // member of a composite primary key can repeat independently.
-  if (col.unique) return '1:1'
-  if (col.primaryKey) {
-    return table.columns.some(column => column !== col && column.primaryKey) ? '1:N' : '1:1'
-  }
-  const fkCols = table.columns.filter(c => c.foreignKey)
-  if (fkCols.length >= 2 && fkCols.length >= table.columns.length - 1) return 'N:M'
-  return '1:N'
-}
 
 export function foreignKeyEdges(tables: Table[]): Edge[] {
   const tableMap = new Map(tables.map(t => [t.name, t]))
@@ -31,7 +20,7 @@ export function foreignKeyEdges(tables: Table[]): Edge[] {
       seen.add(key)
       edges.push({
         id: key, source: table.name, target,
-        type: 'fk',
+        type: 'fk', selectable: false, deletable: false,
         // placeholder side — displayEdges overrides this per-edge once node
         // geometry is available, based on the two tables' actual positions
         // (see pickBestSides/fanOutSideAnchors).
@@ -40,7 +29,7 @@ export function foreignKeyEdges(tables: Table[]): Edge[] {
         data: {
           label: `${col.name} → ${col.foreignKey.column}`,
           color: '#959aa1',
-          relType: getRelType(table, col),
+          ends: { ...inferEnds(table, col), ...col.foreignKey.ends },
           sourceColor: tableAccent(table),
           targetColor: tableAccent(targetTable),
           sourceColumn: col.name,

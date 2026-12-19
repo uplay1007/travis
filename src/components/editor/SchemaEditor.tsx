@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback, useMemo, type MutableRefObject } from 'react'
 import CodeMirror from '@uiw/react-codemirror'
-import { EditorView, type ViewUpdate } from '@codemirror/view'
+import { StateEffect, StateField } from '@codemirror/state'
+import { Decoration, type DecorationSet, EditorView, type ViewUpdate } from '@codemirror/view'
 import { StreamLanguage } from '@codemirror/language'
 import { linter, setDiagnostics, type Diagnostic } from '@codemirror/lint'
 import { oneDark } from '@codemirror/theme-one-dark'
@@ -22,6 +23,7 @@ const schemaLang = StreamLanguage.define<Record<string, never>>({
     if (stream.match(/#[0-9a-f]{6}\b/i)) return 'literal'
     if (stream.eat('{') || stream.eat('}')) return 'bracket'
     if (stream.eat('>')) return 'operator'
+    if (stream.match(/(?:auto|[01]\.\.[1nm]|[1nm])\s*:\s*(?:auto|[01]\.\.[1nm]|[1nm])$/i)) return 'number'
     if (stream.match(/[\w]+(?:\([^)]*\))?(?:\.\w+)*/)) {
       const w = stream.current()
       if (KEYWORDS.has(w)) return 'keyword'
@@ -38,15 +40,27 @@ const schemaLang = StreamLanguage.define<Record<string, never>>({
   tokenTable: {},
 })
 
-const DSL_EXTENSIONS = [schemaLang, linter(null)]
+// Show inferred values without inserting manual overrides into the document.
+const updateHints = StateEffect.define<DecorationSet>()
+const relationHints = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(value, transaction) {
+    for (const effect of transaction.effects) if (effect.is(updateHints)) return effect.value
+    return value.map(transaction.changes)
+  },
+  provide: field => EditorView.decorations.from(field),
+})
+const DSL_EXTENSIONS = [schemaLang, linter(null), relationHints]
 
-function showDiagnostics(view: EditorView, diagnostics: DSLDiagnostic[]) {
+function showDiagnostics(view: EditorView, { diagnostics, autoRelations }: Validation) {
   const total = view.state.doc.lines
   const markers = diagnostics.map((d): Diagnostic => {
     const line = view.state.doc.line(Math.min(Math.max(d.line, 1), total))
     return { from: line.from, to: line.to, severity: 'error', message: d.message }
   })
-  view.dispatch(setDiagnostics(view.state, markers))
+  const hints = Array.from(autoRelations, ([line, pair]) =>
+    Decoration.line({ attributes: { 'data-inferred': pair + ' · auto' } }).range(view.state.doc.line(line).from))
+  view.dispatch(setDiagnostics(view.state, markers), { effects: updateHints.of(Decoration.set(hints)) })
 }
 
 type Positions = Record<string, { x: number; y: number }>
@@ -54,6 +68,7 @@ export type DSLDraftStatus = 'idle' | 'checking' | 'invalid'
 
 interface Validation {
   text: string
+  autoRelations: Map<number, string>
   diagnostics: DSLDiagnostic[]
 }
 
@@ -86,7 +101,7 @@ export function SchemaEditor({ schema, masterPositions, deletionVersion, draftRe
   // One parser result drives the error list, the editor marks and the canvas.
   const validate = useCallback((value: string, applyDraft: boolean) => {
     const result = dslToSchema(value, schemaRef.current)
-    const checked = { text: value, diagnostics: result.diagnostics }
+    const checked = { text: value, diagnostics: result.diagnostics, autoRelations: result.autoRelations }
     validationRef.current = checked
     setValidation(checked)
     if (result.diagnostics.length) {
@@ -142,7 +157,7 @@ export function SchemaEditor({ schema, masterPositions, deletionVersion, draftRe
   useEffect(() => {
     const view = editorViewRef.current
     if (view && validation?.text === view.state.doc.toString()) {
-      showDiagnostics(view, validation.diagnostics)
+      showDiagnostics(view, validation)
     }
   }, [validation])
 
@@ -154,7 +169,7 @@ export function SchemaEditor({ schema, masterPositions, deletionVersion, draftRe
       const view = editorViewRef.current
       if (view === update.view && view.dom.isConnected && view.state.doc === update.state.doc &&
           checked === validationRef.current) {
-        showDiagnostics(view, checked.diagnostics)
+        showDiagnostics(view, checked)
       }
     })
   }, [])

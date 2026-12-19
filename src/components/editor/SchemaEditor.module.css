@@ -213,3 +213,11 @@
   overflow: auto;
   min-height: 0;
 }
+
+.editorWrap [data-inferred]::after {
+  content: attr(data-inferred);
+  color: #9daac0;
+  font-style: italic;
+  margin-left: 1ch;
+  pointer-events: none;
+}

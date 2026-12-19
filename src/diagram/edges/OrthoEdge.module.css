@@ -19,3 +19,23 @@
   box-shadow: var(--label-shadow, 0 2px 8px rgba(0, 0, 0, 0.6));
   font-weight: var(--label-weight, 400);
 }
+
+.tip {
+  position: fixed;
+  pointer-events: none;
+  z-index: 1100;
+  display: grid;
+  gap: 6px;
+  max-width: min(390px, 94vw);
+  padding: 12px 15px;
+  border-radius: 10px;
+  border: 1px solid rgba(var(--overlay-rgb), .18);
+  background: var(--bg-panel);
+  color: var(--text-bright);
+  box-shadow: 0 8px 26px #0003;
+  font-size: 13px;
+}
+.tip div { display: flex; justify-content: space-between; gap: 18px; }
+.tip code { overflow-wrap: anywhere; }
+.tip b { font-family: monospace; color: var(--accent-text, #b6bbff); }
+.tip small { color: var(--text-muted); }

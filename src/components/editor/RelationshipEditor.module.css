@@ -1,0 +1,28 @@
+.dialog {
+  width: min(540px, 94vw);
+  margin: auto;
+  padding: 0;
+  background: var(--bg-card);
+  color: var(--text-bright);
+  border: 1px solid rgba(var(--overlay-rgb), .14);
+  border-radius: 16px;
+  box-shadow: 0 16px 70px #0004;
+  font-size: 13px;
+}
+.dialog::backdrop { background: #070a1466; backdrop-filter: blur(3px); }
+.dialog form { display: grid; gap: 18px; padding: 24px; }
+.dialog h2 { font-size: 18px; font-weight: 600; }
+.pickers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 14px; }
+.dialog label { display: flex; flex-direction: column; justify-content: space-between; gap: 8px; overflow-wrap: anywhere; min-width: 0; }
+.dialog select, .dialog button {
+  padding: 9px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(var(--overlay-rgb), .16);
+  cursor: pointer;
+}
+.dialog select, .dialog pre { background: var(--bg-input); color: var(--text-bright); }
+.dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px; border-radius: 8px; color: var(--accent-text, #b6bbff); }
+.dialog p { color: var(--text-secondary); }
+.dialog footer { display: flex; justify-content: flex-end; gap: 10px; }
+.dialog button[type=submit] { background: var(--primary-action, #4f46e5); color: white; }
+.dialog button:hover { border-color: var(--text-muted); }
