@@ -173,7 +173,7 @@
   padding: 0 4px;
   border-radius: 4px;
   background: rgba(99, 102, 241, 0.1);
-  color: rgba(165, 180, 252, 0.8);
+  color: var(--accent-text, rgba(165, 180, 252, 0.8));
   border: 1px solid rgba(99, 102, 241, 0.1);
 }
 

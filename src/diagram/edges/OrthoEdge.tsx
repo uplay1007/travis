@@ -60,7 +60,7 @@ export function OrthoEdge({
   const edgeHover = useContext(EdgeHoverCtx)
   const theme = useContext(ThemeCtx)
   // canvas-background halo behind the relationship label glyphs (1/n/m)
-  const labelHalo = theme === 'dark' ? '#0d0f17' : '#f4f5f7'
+  const labelHalo = theme === 'dark' ? '#0d0f17' : 'var(--bg-page)'
 
   const enterHover = () => {
     setHovered(true)
@@ -85,7 +85,7 @@ export function OrthoEdge({
 
   const activeColor = edgeHighlighted
     ? (source === hl.focusTable ? sourceColor : targetColor) ?? color
-    : color
+    : theme === 'light' ? '#8496ae' : color
 
   // The actual draw points/sides: planRoutes computes these centrally (picking
   // whichever of the 4 sides per table is closest, then fanning out

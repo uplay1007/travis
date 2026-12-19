@@ -1957,7 +1957,7 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
                     >
                       <NodesInitializedFitView rfRef={rfInstanceRef} />
                       <NodeMeasureSync onMeasured={handleMeasured} />
-                      <Background color={theme === 'dark' ? '#1a1d27' : '#dde0e6'} gap={20} />
+                      <Background color={theme === 'dark' ? '#1a1d27' : '#ced8e6'} gap={20} />
                       <Controls
                         showInteractive={false}
                         className={appStyles.reactFlowControls}
@@ -1965,7 +1965,7 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
                       <MiniMap
                         style={{ background: 'var(--bg-panel)', borderRadius: 16, border: '1px solid rgba(var(--overlay-rgb),0.08)', overflow: 'hidden' }}
                         nodeColor={n => tableAccent((n.data as TableNodeData).table)}
-                        maskColor="rgba(0,0,0,0.6)"
+                        maskColor={theme === 'dark' ? 'rgba(0,0,0,0.6)' : 'rgba(111,132,165,0.18)'}
                       />
                     </ReactFlow>
                  </EdgeHoverCtx.Provider>
