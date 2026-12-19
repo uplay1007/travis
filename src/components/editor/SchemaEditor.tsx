@@ -196,32 +196,53 @@ export function SchemaEditor({ schema, masterPositions, deletionVersion, draftRe
     }
   }, [flushDraft, syncFromSchema])
 
-  const tableNames = useMemo(
-    () => schema.tables.map(t => t.name),
-    [schema.tables]
-  )
+  // Chrome's page search only sees the mounted CodeMirror viewport.
+  useEffect(() => {
+    const find = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey ||
+          (event.code !== 'KeyF' && event.key.toLowerCase() !== 'f')) return
+      if (document.querySelector('dialog[open], [role="dialog"]')) return
+      event.preventDefault()
+      event.stopPropagation()
+      setSearchOpen(true)
+      searchRef.current?.focus()
+      searchRef.current?.select()
+    }
+    window.addEventListener('keydown', find, true)
+    return () => window.removeEventListener('keydown', find, true)
+  }, [])
 
   const searchResults = useMemo(() => {
-    if (!searchQuery.trim()) return tableNames
-    const q = searchQuery.toLowerCase()
-    return tableNames.filter(n => n.toLowerCase().includes(q))
-  }, [searchQuery, tableNames])
+    if (!searchOpen) return []
+    const query = searchQuery.trim().toLowerCase()
+    const headers = []
+    const matches = []
+    const lines = text.split('\n')
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i]
+      const header = /^\s*(Table|Relations|Layout)\b/i.test(line)
+      if (!query && !header) continue
+      const index = line.toLowerCase().indexOf(query)
+      if (index < 0) continue
+      const result = { line: i + 1, index, label: line.trim() }
+      if (header) headers.push(result)
+      else matches.push(result)
+    }
+    return [...headers, ...matches]
+  }, [searchOpen, searchQuery, text])
 
-  const scrollToTable = useCallback((name: string) => {
+  const jumpToMatch = (result: typeof searchResults[number]) => {
     const view = editorViewRef.current
     if (!view) return
-    const doc = view.state.doc.toString()
-    const re = new RegExp(`^Table\\s+${name}\\s*\\{`, 'm')
-    const match = re.exec(doc)
-    if (!match) return
+    const anchor = view.state.doc.line(result.line).from + result.index
     view.dispatch({
-      selection: { anchor: match.index },
-      effects: EditorView.scrollIntoView(match.index, { y: 'start', yMargin: 24 }),
+      selection: { anchor, head: anchor + searchQuery.trim().length },
+      effects: EditorView.scrollIntoView(anchor, { y: 'start', yMargin: 24 }),
     })
-    view.focus()
     setSearchOpen(false)
     setSearchQuery('')
-  }, [])
+    view.focus()
+  }
 
   const scrollToError = (lineNumber: number) => {
     const view = editorViewRef.current
@@ -234,12 +255,25 @@ export function SchemaEditor({ schema, masterPositions, deletionVersion, draftRe
     view.focus()
   }
 
-  const handleSearchKeyDown = useCallback((e: React.KeyboardEvent) => {
-    if (e.key === 'Escape') { setSearchOpen(false); setSearchQuery('') }
-    if (e.key === 'ArrowDown') { e.preventDefault(); setSelectedIdx(i => Math.min(i + 1, searchResults.length - 1)) }
-    if (e.key === 'ArrowUp') { e.preventDefault(); setSelectedIdx(i => Math.max(i - 1, 0)) }
-    if (e.key === 'Enter' && searchResults[selectedIdx]) scrollToTable(searchResults[selectedIdx])
-  }, [searchResults, selectedIdx, scrollToTable])
+  const handleSearchKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Escape') {
+      e.stopPropagation()
+      setSearchOpen(false)
+      setSearchQuery('')
+      editorViewRef.current?.focus()
+    }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      const next = Math.max(0, Math.min(selectedIdx + (e.key === 'ArrowDown' ? 1 : -1), searchResults.length - 1))
+      setSelectedIdx(next)
+      setVisibleCount(count => Math.max(count, next + 1))
+      requestAnimationFrame(() => containerRef.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest' }))
+    }
+    if (e.key === 'Enter' && searchResults[selectedIdx]) {
+      e.preventDefault()
+      jumpToMatch(searchResults[selectedIdx])
+    }
+  }
 
   useEffect(() => { setSelectedIdx(0); setVisibleCount(12) }, [searchQuery])
   useEffect(() => { if (searchOpen) searchRef.current?.focus() }, [searchOpen])
@@ -256,11 +290,11 @@ export function SchemaEditor({ schema, masterPositions, deletionVersion, draftRe
 
         <button
           onClick={() => setSearchOpen(o => !o)}
-          title="Search table (Ctrl+F)"
+          title="Search DSL (⌘F / Ctrl+F)"
           className={`${styles.searchBtn} ${searchOpen ? styles.searchBtnActive : ''}`}
         >
           <span>⌕</span>
-          <span>Find table</span>
+          <span>Find in DSL</span>
         </button>
 
         <span role="status" className={`${styles.status} ${checking ? '' : diagnostics.length ? styles.statusError : styles.statusOk}`}>
@@ -277,21 +311,24 @@ export function SchemaEditor({ schema, masterPositions, deletionVersion, draftRe
             value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
             onKeyDown={handleSearchKeyDown}
-            placeholder={`Search in ${tableNames.length} tables...`}
+            placeholder="Search tables, relations, layouts…"
+            aria-label="Search DSL"
             className={styles.searchInput}
           />
 
           {searchResults.length > 0 && (
             <div className={styles.dropdown}>
-              {searchResults.slice(0, visibleCount).map((name, i) => (
+              {searchResults.slice(0, visibleCount).map((result, i) => (
                 <button
-                  key={name}
-                  onMouseDown={() => scrollToTable(name)}
+                  key={result.line}
+                  aria-current={i === selectedIdx}
+                  onMouseDown={event => event.preventDefault()}
+                  onClick={() => jumpToMatch(result)}
                   onMouseEnter={() => setSelectedIdx(i)}
                   className={`${styles.dropdownItem} ${i === selectedIdx ? styles.dropdownItemSelected : ''}`}
                 >
-                  <span className={styles.dropdownItemTableLabel}>Table</span>
-                  {name}
+                  <span className={styles.dropdownItemTableLabel}>{result.line}</span>
+                  {result.label}
                 </button>
               ))}
               {searchResults.length > visibleCount && (
@@ -311,7 +348,7 @@ export function SchemaEditor({ schema, masterPositions, deletionVersion, draftRe
           )}
 
           {searchQuery && searchResults.length === 0 && (
-            <div className={styles.noResults}>No table found</div>
+            <div className={styles.noResults}>No matches</div>
           )}
         </div>
       )}
