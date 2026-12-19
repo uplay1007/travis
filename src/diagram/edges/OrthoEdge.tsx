@@ -85,7 +85,12 @@ export function OrthoEdge({
 
   const activeColor = edgeHighlighted
     ? (source === hl.focusTable ? sourceColor : targetColor) ?? color
-    : theme === 'light' ? '#8496ae' : color
+    : color
+  const light = theme === 'light'
+  const strokeColor = light && edgeHighlighted
+    ? `color-mix(in srgb, ${activeColor} 56%, #142136)`
+    : light ? 'var(--edge-ink)' : activeColor
+  const labelColor = light ? 'var(--edge-label)' : activeColor
 
   // The actual draw points/sides: planRoutes computes these centrally (picking
   // whichever of the 4 sides per table is closest, then fanning out
@@ -137,7 +142,7 @@ export function OrthoEdge({
         <path
           d={edgePath}
           fill="none"
-          stroke={activeColor}
+          stroke={strokeColor}
           strokeWidth={6}
           strokeOpacity={0.25}
           style={{ pointerEvents: 'none', filter: 'blur(3px)' }}
@@ -147,29 +152,29 @@ export function OrthoEdge({
         id={id}
         d={edgePath}
         fill="none"
-        stroke={activeColor}
-        strokeWidth={edgeHighlighted ? 2.5 : hovered ? 2.5 : 1.5}
+        stroke={strokeColor}
+        strokeWidth={edgeHighlighted || hovered ? 2.5 : light ? 2 : 1.5}
         strokeOpacity={edgeDimmed ? 0.3 : 1}
         style={{ transition: 'stroke-width 0.15s, stroke-opacity 0.2s', pointerEvents: 'none' }}
       />
-      <circle cx={startDot.x} cy={startDot.y} r={edgeHighlighted ? 5 : 4} fill={activeColor}
+      <circle cx={startDot.x} cy={startDot.y} r={edgeHighlighted ? 5 : 4} fill={strokeColor}
         opacity={edgeDimmed ? 0.3 : 1} style={{ pointerEvents: 'none' }} />
-      <circle cx={endDot.x} cy={endDot.y} r={edgeHighlighted ? 5 : 4} fill={activeColor}
+      <circle cx={endDot.x} cy={endDot.y} r={edgeHighlighted ? 5 : 4} fill={strokeColor}
         opacity={edgeDimmed ? 0.3 : 1} style={{ pointerEvents: 'none' }} />
 
       {relType && !edgeDimmed && (
         <>
           <text x={srcLabelX} y={srcLabelY} textAnchor="middle" dominantBaseline="middle"
-            fontSize={10} fontWeight={600} fontFamily="monospace"
+            fontSize={light ? 11 : 10} fontWeight={600} fontFamily="monospace"
             stroke={labelHalo} strokeWidth={3} paintOrder="stroke"
-            fill={activeColor} opacity={edgeHighlighted ? 1 : 0.7}
+            fill={labelColor} opacity={light || edgeHighlighted ? 1 : 0.7}
             style={svgTextStyle}>
             {srcLabel}
           </text>
           <text x={endLabelX} y={endLabelY} textAnchor="middle" dominantBaseline="middle"
-            fontSize={10} fontWeight={600} fontFamily="monospace"
+            fontSize={light ? 11 : 10} fontWeight={600} fontFamily="monospace"
             stroke={labelHalo} strokeWidth={3} paintOrder="stroke"
-            fill={activeColor} opacity={edgeHighlighted ? 1 : 0.7}
+            fill={labelColor} opacity={light || edgeHighlighted ? 1 : 0.7}
             style={svgTextStyle}>
             {endLabel}
           </text>
@@ -185,9 +190,9 @@ export function OrthoEdge({
             <div
               className={styles.label}
               style={{
-                '--label-border': `${activeColor}${edgeHighlighted ? 'cc' : '55'}`,
-                '--label-color': activeColor,
-                '--label-shadow': edgeHighlighted
+                '--label-border': light ? strokeColor : `${activeColor}${edgeHighlighted ? 'cc' : '55'}`,
+                '--label-color': labelColor,
+                '--label-shadow': light ? 'var(--surface-shadow)' : edgeHighlighted
                   ? `0 0 8px ${activeColor}66, 0 2px 8px rgba(0,0,0,0.6)`
                   : `0 2px 8px rgba(0,0,0,0.6)`,
                 '--label-weight': edgeHighlighted ? 600 : 400,

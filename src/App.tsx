@@ -1957,7 +1957,7 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
                     >
                       <NodesInitializedFitView rfRef={rfInstanceRef} />
                       <NodeMeasureSync onMeasured={handleMeasured} />
-                      <Background color={theme === 'dark' ? '#1a1d27' : '#ced8e6'} gap={20} />
+                      <Background color={theme === 'dark' ? '#1a1d27' : '#93999f'} gap={20} />
                       <Controls
                         showInteractive={false}
                         className={appStyles.reactFlowControls}

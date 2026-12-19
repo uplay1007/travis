@@ -23,21 +23,26 @@
 }
 
 :root[data-theme='light'] {
-  --bg-page: #e9eef5;
-  --bg-page-rgb: 233, 238, 245;
-  --bg-panel: #f7f9fc;
-  --bg-card: #fcfdff;
-  --bg-card-rgb: 252, 253, 255;
-  --bg-input: #eff3f8;
-  --overlay-rgb: 52, 72, 105;
-  --text-bright: #31415a;
-  --text-secondary: #40516a;
-  --text-muted: #596b84;
-  --text-on-surface: #293950;
-  --surface-shadow: 0 2px 4px rgb(42 63 94 / 5%), 0 6px 16px rgb(42 63 94 / 8%);
-  --accent-text: #505ba2;
-  --tag-surface: #f3f6fb;
-  --controls-border: #cfdae8;
+  --bg-page: #cccdce;
+  --bg-page-rgb: 168, 169, 170;
+  --bg-panel: #cccdce;
+  --bg-card: #e0e3e6;
+  --bg-card-rgb: 224, 227, 230;
+  --bg-input: #d9dde1;
+  --overlay-rgb: 35, 48, 65;
+  --text-bright: #222f3e;
+  --text-secondary: #303e50;
+  --text-muted: #414f60;
+  --text-on-surface: #1d2938;
+  --surface-shadow: 0 1px 3px rgb(26 39 52 / 10%), 0 5px 12px rgb(26 39 52 / 9%);
+  --accent-text: #3a437b;
+  --tag-surface: #d4d9de;
+  --detail-text: #455368;
+  --controls-surface: var(--bg-card);
+  --controls-border: #8d969e;
+  --edge-ink: #384858;
+  --edge-label: #202c39;
+  --primary-action: #505da1;
 }
 
 html, body, #root {

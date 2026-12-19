@@ -237,7 +237,7 @@
 
 .colType {
   font-size: 10px;
-  color: #6b7280;
+  color: var(--detail-text, #6b7280);
   font-family: monospace;
 }
 
@@ -259,7 +259,7 @@
 }
 
 :global([data-theme='light']) .header {
-  background: color-mix(in srgb, var(--accent) 23%, var(--bg-card));
+  background: color-mix(in srgb, var(--accent) 28%, var(--bg-card));
   box-shadow: inset 0 3px color-mix(in srgb, var(--accent) 75%, var(--bg-card));
 }
 
@@ -269,7 +269,7 @@
 }
 
 :global([data-theme='light']) .badge {
-  color: color-mix(in srgb, var(--badge-color) 45%, #18263b);
+  color: color-mix(in srgb, var(--badge-color) 36%, #132033);
   background: color-mix(in srgb, var(--badge-color) 14%, var(--bg-card));
 }
 
