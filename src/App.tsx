@@ -1,3 +1,4 @@
+import { currentIgnores } from './utils/relationChecks'
 import { RelationshipEditor } from './components/editor/RelationshipEditor'
 import type { Notation } from './utils/cardinality'
 import { useState, useCallback, useMemo, useEffect, useId, useRef } from 'react'
@@ -1084,6 +1085,7 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
     initialSavedPos?: Record<string, { x: number; y: number }>
   ) => {
     const schemaToUse = { ...s, tables: s.tables.map(t => t.tags !== undefined ? t : { ...t, tags: [] }) }
+    if (schemaToUse.ignoredWarnings) schemaToUse.ignoredWarnings = currentIgnores(schemaToUse)
     if (initialSavedPos) masterPositionsRef.current = { ...initialSavedPos }
     // keep live layout positions if this layout is already loaded (in-session edits);
     // fall back to stored positions for freshly opened schemas
@@ -1812,6 +1814,12 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
                     deletionVersion={deletionVersion}
                     draftRef={dslDraftRef}
                     onSchemaChange={handleSchemaFromEditor}
+                    onIgnoreChange={ignoredWarnings => {
+                      const next = { ...schema, ignoredWarnings }
+                      schemaRef.current = next
+                      setSchema(next)
+                      persistSession(serializeSchema(next))
+                    }}
                     onStatusChange={handleDSLStatus}
                     width={editorWidth}
                   />

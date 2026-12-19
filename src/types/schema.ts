@@ -2,6 +2,7 @@ export type Cardinality = '0..1' | '1..1' | '0..N' | '1..N'
 export interface Ends { source: Cardinality; target: Cardinality }
 
 export interface ForeignKey {
+  reversed?: boolean
   ends?: Partial<Ends>
   table: string
   column: string
@@ -45,6 +46,7 @@ export interface Layout {
 }
 
 export interface Schema {
+  ignoredWarnings?: string[]
   tables: Table[]
   layouts?: Layout[]
 }

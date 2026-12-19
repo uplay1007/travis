@@ -2,7 +2,7 @@ import type { Cardinality, Column, Ends, Table } from '../types/schema'
 
 export type Notation = 'simple' | 'crow' | 'minmax'
 
-// Source is the referencing table, always on the left in Relations.
+// Source is the referencing table, regardless of DSL arrow direction.
 // A junction has two physical FKs. Neither is itself a many-to-many edge.
 export function inferEnds(table: Table, column: Column): Ends {
   const unique = column.unique || (column.primaryKey && !table.columns.some(c => c !== column && c.primaryKey))

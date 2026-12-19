@@ -1,4 +1,5 @@
-import { parseEnds, relationSuffix, inferEnds, simpleEnds } from './cardinality'
+import { checkRelation, formatRelation, parseRelation, type RelationWarning } from './relationChecks'
+import { inferEnds, simpleEnds } from './cardinality'
 import type { Schema, Table, Column, Layout } from '../types/schema'
 import { isForeignKeyTarget } from './foreignKeys'
 import { TABLE_TYPES } from './tableTypes'
@@ -73,8 +74,9 @@ function columnTypeError(type: string): string | undefined {
   }
 }
 
-export interface DSLDiagnostic { line: number; message: string }
+export interface DSLDiagnostic { line: number; message: string; fix?: string }
 export interface DSLResult {
+  warnings: (RelationWarning & { line: number })[]
   autoRelations: Map<number, string>
   schema: Schema
   diagnostics: DSLDiagnostic[]
@@ -112,7 +114,7 @@ export function schemaToDSL(schema: Schema, masterPositions: Record<string, { x:
   const rels: string[] = []
   for (const t of schema.tables) {
     for (const c of t.columns) {
-      if (c.foreignKey) rels.push(`  ${t.name}.${c.name} > ${c.foreignKey.table}.${c.foreignKey.column}${relationSuffix(c.foreignKey.ends)}`)
+      if (c.foreignKey) rels.push(`  ${formatRelation(t.name, c.name, c.foreignKey)}`)
     }
   }
 
@@ -142,7 +144,6 @@ export function schemaToDSL(schema: Schema, masterPositions: Record<string, { x:
 }
 
 // ── DSL text → Schema + diagnostics ────────────────────────────────────────
-const REL_RE = /^([A-Za-z_]\w*)\.([A-Za-z_]\w*)\s*>\s*([A-Za-z_]\w*)\.([A-Za-z_]\w*)(?:\s+(.+?))?\s*$/
 const SETTING_RE = /^([A-Za-z_]\w*)\s*:\s*([\s\S]*)$/
 
 function parseQuotedComment(value: string): string | undefined {
@@ -317,13 +318,13 @@ export function dslToSchema(text: string, prevSchema?: Schema): DSLResult {
     diagnostics.push({ line: blockStart, message: `Unclosed ${mode} block — expected "}"` })
   }
 
+  const warnings: DSLResult['warnings'] = []
   const autoRelations = new Map<number, string>()
   // validate relations against the parsed tables
   for (const { line, text: rel } of relLines) {
-    const m = REL_RE.exec(rel)
-    if (!m) { diagnostics.push({ line, message: `Invalid relation — expected "table.column > table.column"` }); continue }
-    const [, sT, sC, tT, tC, suffix] = m
-    const ends = parseEnds(suffix)
+    const parsed = parseRelation(rel)
+    if (!parsed) { diagnostics.push({ line, message: 'Expected table.column > table.column or table.column < table.column' }); continue }
+    const { sT, sC, tT, tC, suffix, ends, reversed } = parsed
     if (ends === null) {
       diagnostics.push({ line, message: 'Invalid cardinality. Use n:1, 1:1, n:m, auto:0..1 or 0..N:1..1' })
       continue
@@ -340,7 +341,11 @@ export function dslToSchema(text: string, prevSchema?: Schema): DSLResult {
     // exactly the shape of a composite-PK junction table (product_tags.tag_id
     // is both PK and FK) or a 1:1 extension table (child.id PK referencing
     // parent.id), both legitimate, common patterns.
-    if (!isForeignKeyTarget(tgtCol)) { diagnostics.push({ line, message: `"${tT}.${tC}" must be a primary key or unique to be referenced` }); continue }
+    if (!isForeignKeyTarget(tgtCol)) {
+      const fix = isForeignKeyTarget(srcCol) && !tgtCol.foreignKey ? rel.replace(/[<>]/, reversed ? '>' : '<') : undefined
+      diagnostics.push({ line, message: `"${tT}.${tC}" must be a primary key or unique to be referenced`, fix })
+      continue
+    }
     const existing = srcCol.foreignKey
     if (existing) {
       const source = `${sT}.${sC}`
@@ -354,9 +359,10 @@ export function dslToSchema(text: string, prevSchema?: Schema): DSLResult {
     }
     if (!suffix) {
       const pair = simpleEnds(inferEnds(src, srcCol))
-      autoRelations.set(line, pair.source + ':' + pair.target)
+      autoRelations.set(line, reversed ? pair.target + ':' + pair.source : pair.source + ':' + pair.target)
     }
-    srcCol.foreignKey = { table: tT, column: tC, ...(ends && { ends }) }
+    srcCol.foreignKey = { table: tT, column: tC, ...(ends && { ends }), ...(reversed && { reversed }) }
+    for (const w of checkRelation(src, srcCol, tgt, tgtCol)) warnings.push({ ...w, line })
   }
 
   // validate layout position lines against the parsed tables
@@ -415,5 +421,7 @@ export function dslToSchema(text: string, prevSchema?: Schema): DSLResult {
 
   const schema: Schema = { tables }
   if (layouts.length) schema.layouts = layouts
-  return { schema, diagnostics, masterPositions, autoRelations }
+  const ignored = prevSchema?.ignoredWarnings?.filter(key => warnings.some(w => w.key === key))
+  if (ignored?.length) schema.ignoredWarnings = ignored
+  return { schema, diagnostics, masterPositions, autoRelations, warnings }
 }

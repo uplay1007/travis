@@ -5,7 +5,7 @@ import { Decoration, type DecorationSet, EditorView, type ViewUpdate } from '@co
 import { StreamLanguage } from '@codemirror/language'
 import { linter, setDiagnostics, type Diagnostic } from '@codemirror/lint'
 import { oneDark } from '@codemirror/theme-one-dark'
-import { schemaToDSL, dslToSchema, type DSLDiagnostic } from '../../utils/schemaDSL'
+import { schemaToDSL, dslToSchema, type DSLResult, type DSLDiagnostic } from '../../utils/schemaDSL'
 import type { Schema } from '../../types/schema'
 import styles from './SchemaEditor.module.css'
 
@@ -22,7 +22,7 @@ const schemaLang = StreamLanguage.define<Record<string, never>>({
     if (stream.match(/(?:type|color|tags|comment)(?=\s*:)/i)) return 'keyword'
     if (stream.match(/#[0-9a-f]{6}\b/i)) return 'literal'
     if (stream.eat('{') || stream.eat('}')) return 'bracket'
-    if (stream.eat('>')) return 'operator'
+    if (stream.eat('>') || stream.eat('<')) return 'operator'
     if (stream.match(/(?:auto|[01]\.\.[1nm]|[1nm])\s*:\s*(?:auto|[01]\.\.[1nm]|[1nm])$/i)) return 'number'
     if (stream.match(/[\w]+(?:\([^)]*\))?(?:\.\w+)*/)) {
       const w = stream.current()
@@ -52,12 +52,17 @@ const relationHints = StateField.define<DecorationSet>({
 })
 const DSL_EXTENSIONS = [schemaLang, linter(null), relationHints]
 
-function showDiagnostics(view: EditorView, { diagnostics, autoRelations }: Validation) {
+function showDiagnostics(view: EditorView, { diagnostics, autoRelations, warnings }: Validation, ignored?: string[]) {
   const total = view.state.doc.lines
   const markers = diagnostics.map((d): Diagnostic => {
     const line = view.state.doc.line(Math.min(Math.max(d.line, 1), total))
     return { from: line.from, to: line.to, severity: 'error', message: d.message }
   })
+  for (const warning of warnings) {
+    if (ignored?.includes(warning.key)) continue
+    const line = view.state.doc.line(warning.line)
+    markers.push({ from: line.from, to: line.to, severity: 'warning', message: warning.message })
+  }
   const hints = Array.from(autoRelations, ([line, pair]) =>
     Decoration.line({ attributes: { 'data-inferred': pair + ' · auto' } }).range(view.state.doc.line(line).from))
   view.dispatch(setDiagnostics(view.state, markers), { effects: updateHints.of(Decoration.set(hints)) })
@@ -70,6 +75,7 @@ interface Validation {
   text: string
   autoRelations: Map<number, string>
   diagnostics: DSLDiagnostic[]
+  warnings: DSLResult['warnings']
 }
 
 interface Props {
@@ -78,11 +84,12 @@ interface Props {
   deletionVersion: number
   draftRef: MutableRefObject<string | null>
   onSchemaChange: (schema: Schema, masterPositions?: Positions) => void
+  onIgnoreChange: (keys: string[]) => void
   onStatusChange: (status: DSLDraftStatus) => void
   width?: number
 }
 
-export function SchemaEditor({ schema, masterPositions, deletionVersion, draftRef, onSchemaChange, onStatusChange, width = 380 }: Props) {
+export function SchemaEditor({ schema, masterPositions, deletionVersion, draftRef, onSchemaChange, onIgnoreChange, onStatusChange, width = 380 }: Props) {
   const fontSize = Math.max(11, Math.min(16, Math.round(13 * width / 380)))
   const schemaRef = useRef(schema)
   schemaRef.current = schema
@@ -91,6 +98,7 @@ export function SchemaEditor({ schema, masterPositions, deletionVersion, draftRe
 
   const [text, setText] = useState(() => draftRef.current ?? schemaToDSL(schema, masterPositions))
   const textRef = useRef(text)
+  const [warningsOpen, setWarningsOpen] = useState(false)
   const [validation, setValidation] = useState<Validation | null>(null)
   const validationRef = useRef<Validation | null>(null)
   const isFocused = useRef(false)
@@ -101,7 +109,7 @@ export function SchemaEditor({ schema, masterPositions, deletionVersion, draftRe
   // One parser result drives the error list, the editor marks and the canvas.
   const validate = useCallback((value: string, applyDraft: boolean) => {
     const result = dslToSchema(value, schemaRef.current)
-    const checked = { text: value, diagnostics: result.diagnostics, autoRelations: result.autoRelations }
+    const checked = { text: value, warnings: result.warnings, diagnostics: result.diagnostics, autoRelations: result.autoRelations }
     validationRef.current = checked
     setValidation(checked)
     if (result.diagnostics.length) {
@@ -157,9 +165,9 @@ export function SchemaEditor({ schema, masterPositions, deletionVersion, draftRe
   useEffect(() => {
     const view = editorViewRef.current
     if (view && validation?.text === view.state.doc.toString()) {
-      showDiagnostics(view, validation)
+      showDiagnostics(view, validation, schema.ignoredWarnings)
     }
-  }, [validation])
+  }, [validation, schema.ignoredWarnings])
 
   const handleEditorUpdate = useCallback((update: ViewUpdate) => {
     const checked = validationRef.current
@@ -169,13 +177,28 @@ export function SchemaEditor({ schema, masterPositions, deletionVersion, draftRe
       const view = editorViewRef.current
       if (view === update.view && view.dom.isConnected && view.state.doc === update.state.doc &&
           checked === validationRef.current) {
-        showDiagnostics(view, checked)
+        showDiagnostics(view, checked, schemaRef.current.ignoredWarnings)
       }
     })
   }, [])
 
   const diagnostics = validation?.diagnostics ?? []
   const checking = text !== validation?.text
+
+  const warningLines = useMemo(() => warningsOpen ? validation?.text.split('\n') : undefined, [warningsOpen, validation])
+  const warnings = checking ? [] : validation?.warnings ?? []
+  const ignored = schema.ignoredWarnings ?? []
+  const count = warnings.filter(w => !ignored.includes(w.key)).length
+
+  function fixLine(lineNumber: number, replacement: string) {
+    const view = editorViewRef.current
+    if (!view || view.state.doc.toString() !== validation?.text) return
+    const line = view.state.doc.line(lineNumber)
+    const from = line.from + line.text.length - line.text.trimStart().length
+    view.dispatch({ changes: { from, to: line.to, insert: replacement },
+      selection: { anchor: from, head: from + replacement.length }, scrollIntoView: true })
+    view.focus()
+  }
 
   const handleChange = useCallback((value: string) => {
     setText(value)
@@ -302,6 +325,11 @@ export function SchemaEditor({ schema, masterPositions, deletionVersion, draftRe
             ? '✓ valid'
             : `${diagnostics.length} ${diagnostics.length === 1 ? 'error' : 'errors'}`}
         </span>
+        {warnings.length > 0 && <button className={styles.warningToggle}
+          aria-expanded={warningsOpen} title="Relationship warnings and ignored checks"
+          onClick={() => setWarningsOpen(open => !open)}>
+          ⚠ {count}{warnings.length > count && <span> · {warnings.length - count} ignored</span>}
+        </button>}
       </div>
 
       {searchOpen && (
@@ -365,8 +393,36 @@ export function SchemaEditor({ schema, masterPositions, deletionVersion, draftRe
                 <span className={styles.diagnosticLine}>Line {diagnostic.line}</span>
                 <span className={styles.diagnosticMessage}>{diagnostic.message}</span>
               </button>
+              {diagnostic.fix && !checking && <button className={styles.fix}
+                onClick={() => fixLine(diagnostic.line, diagnostic.fix!)}>
+                Fix → {diagnostic.fix}
+              </button>}
             </li>
           ))}
+        </ul>
+      )}
+
+      {warningsOpen && warnings.length > 0 && (
+        <ul className={styles.warnings} aria-label="Relationship warnings">
+          {warnings.map(w => {
+            const muted = ignored.includes(w.key)
+            return <li key={w.key} data-muted={muted}>
+              <button className={styles.jump} onClick={() => scrollToError(w.line)}>
+                <b>{muted ? 'Ignored' : '⚠'} · Line {w.line}</b>
+                <code>{warningLines?.[w.line - 1].trim()}</code>
+              </button>
+              <p>{w.message}</p>
+              <div>
+                {!muted && w.fix && <button className={styles.fix} onClick={() => fixLine(w.line, w.fix!)}>
+                  Fix → {w.fix}
+                </button>}
+                <button disabled={draftRef.current !== null} onClick={() =>
+                  onIgnoreChange(muted ? ignored.filter(key => key !== w.key) : [...ignored, w.key])}>
+                  {muted ? 'Restore' : 'Ignore'}
+                </button>
+              </div>
+            </li>
+          })}
         </ul>
       )}
 
