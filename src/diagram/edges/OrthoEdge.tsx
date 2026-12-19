@@ -1,4 +1,9 @@
-import React, { useState, useContext } from 'react'
+import { RelationshipMark } from './RelationshipMark'
+import { RelationshipTip } from './RelationshipTip'
+import { ViewModeCtx } from '../../contexts/viewMode'
+import { simpleEnds } from '../../utils/cardinality'
+import type { Ends } from '../../types/schema'
+import React, { useState, useContext, useEffect, useRef } from 'react'
 import {
   getSmoothStepPath,
   EdgeLabelRenderer,
@@ -14,7 +19,7 @@ import styles from './OrthoEdge.module.css'
 export interface OrthoEdgeData extends Record<string, unknown> {
   label: string
   color: string
-  relType?: '1:1' | '1:N' | 'N:M'
+  ends: Ends
   sourceColor?: string
   targetColor?: string
   sourceColumn?: string
@@ -37,13 +42,6 @@ export interface OrthoEdgeData extends Record<string, unknown> {
   points?: Pt[]
 }
 
-const LABEL_OFF = 24
-
-const POS_DIR: Record<string, { dx: number; dy: number }> = {
-  right: { dx: 1, dy: 0 }, left: { dx: -1, dy: 0 },
-  top: { dx: 0, dy: -1 }, bottom: { dx: 0, dy: 1 },
-}
-
 export function OrthoEdge({
   id,
   sourceX, sourceY, targetX, targetY,
@@ -53,7 +51,7 @@ export function OrthoEdge({
 }: EdgeProps) {
   const [hovered, setHovered] = useState(false)
   const {
-    label, color, relType, sourceColor, targetColor, sourceColumn, targetColumn,
+    label, color, ends, sourceColor, targetColor, sourceColumn, targetColumn,
     sourcePoint, targetPoint, sourceSide, targetSide, points, path,
   } = (data ?? {}) as OrthoEdgeData
   const hl = useContext(HighlightCtx)
@@ -62,7 +60,20 @@ export function OrthoEdge({
   // canvas-background halo behind the relationship label glyphs (1/n/m)
   const labelHalo = theme === 'dark' ? '#0d0f17' : 'var(--bg-page)'
 
-  const enterHover = () => {
+  const { notation, lang, readOnly } = useContext(ViewModeCtx)
+  const cursor = useRef<Pt>({ x: 0, y: 0 })
+  const [tip, setTip] = useState<Pt | null>(null)
+  useEffect(() => {
+    if (!hovered) return
+    const timer = window.setTimeout(() => setTip(cursor.current), 500)
+    return () => window.clearTimeout(timer)
+  }, [hovered])
+  const move = (event: React.MouseEvent) => {
+    cursor.current = { x: event.clientX, y: event.clientY }
+    if (tip) setTip(cursor.current)
+  }
+  const enterHover = (event: React.MouseEvent) => {
+    move(event)
     setHovered(true)
     if (sourceColumn && targetColumn) {
       edgeHover.setHover({
@@ -72,6 +83,7 @@ export function OrthoEdge({
     }
   }
   const leaveHover = () => {
+    setTip(null)
     setHovered(false)
     edgeHover.setHover(null)
   }
@@ -115,17 +127,7 @@ export function OrthoEdge({
   const labelX = mid ? mid.x : fbLabelX
   const labelY = mid ? mid.y : fbLabelY
 
-  const sd = POS_DIR[startSide] ?? { dx: 1, dy: 0 }
-  const td = POS_DIR[endSide] ?? { dx: -1, dy: 0 }
-  const srcLabelX = startDot.x + sd.dx * LABEL_OFF
-  const srcLabelY = startDot.y + sd.dy * LABEL_OFF
-  const endLabelX = endDot.x + td.dx * LABEL_OFF
-  const endLabelY = endDot.y + td.dy * LABEL_OFF
-
-  const srcLabel = relType === '1:1' ? '1' : 'n'
-  const endLabel = relType === 'N:M' ? 'm' : '1'
-
-  const svgTextStyle: React.CSSProperties = { pointerEvents: 'none', userSelect: 'none' }
+  const simple = ends && simpleEnds(ends)
 
   return (
     <>
@@ -136,7 +138,9 @@ export function OrthoEdge({
         strokeWidth={16}
         onMouseEnter={enterHover}
         onMouseLeave={leaveHover}
-        style={{ cursor: 'default' }}
+        onMouseMove={move}
+        onMouseDown={leaveHover}
+        style={{ cursor: readOnly ? 'default' : 'pointer' }}
       />
       {edgeHighlighted && (
         <path
@@ -157,32 +161,17 @@ export function OrthoEdge({
         strokeOpacity={edgeDimmed ? 0.3 : 1}
         style={{ transition: 'stroke-width 0.15s, stroke-opacity 0.2s', pointerEvents: 'none' }}
       />
-      <circle cx={startDot.x} cy={startDot.y} r={edgeHighlighted ? 5 : 4} fill={strokeColor}
-        opacity={edgeDimmed ? 0.3 : 1} style={{ pointerEvents: 'none' }} />
-      <circle cx={endDot.x} cy={endDot.y} r={edgeHighlighted ? 5 : 4} fill={strokeColor}
-        opacity={edgeDimmed ? 0.3 : 1} style={{ pointerEvents: 'none' }} />
-
-      {relType && !edgeDimmed && (
-        <>
-          <text x={srcLabelX} y={srcLabelY} textAnchor="middle" dominantBaseline="middle"
-            fontSize={light ? 11 : 10} fontWeight={600} fontFamily="monospace"
-            stroke={labelHalo} strokeWidth={3} paintOrder="stroke"
-            fill={labelColor} opacity={light || edgeHighlighted ? 1 : 0.7}
-            style={svgTextStyle}>
-            {srcLabel}
-          </text>
-          <text x={endLabelX} y={endLabelY} textAnchor="middle" dominantBaseline="middle"
-            fontSize={light ? 11 : 10} fontWeight={600} fontFamily="monospace"
-            stroke={labelHalo} strokeWidth={3} paintOrder="stroke"
-            fill={labelColor} opacity={light || edgeHighlighted ? 1 : 0.7}
-            style={svgTextStyle}>
-            {endLabel}
-          </text>
-        </>
-      )}
+      {ends && !edgeDimmed && <>
+        <RelationshipMark at={startDot} side={startSide} range={ends.source} simple={simple.source}
+          notation={notation} ink={labelColor} halo={labelHalo} />
+        <RelationshipMark at={endDot} side={endSide} range={ends.target} simple={simple.target}
+          notation={notation} ink={labelColor} halo={labelHalo} />
+      </>}
+      {tip && ends && <RelationshipTip {...tip} ends={ends} lang={lang} readOnly={readOnly}
+        source={source + '.' + sourceColumn} target={target + '.' + targetColumn} />}
 
       <EdgeLabelRenderer>
-        {(hovered || edgeHighlighted) && (
+        {edgeHighlighted && (
           <div
             className={styles.labelWrapper}
             style={{ transform: `translate(-50%, -50%) translate(${labelX}px,${labelY}px)` }}

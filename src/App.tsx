@@ -1,3 +1,5 @@
+import { RelationshipEditor } from './components/editor/RelationshipEditor'
+import type { Notation } from './utils/cardinality'
 import { useState, useCallback, useMemo, useEffect, useId, useRef } from 'react'
 import {
   ReactFlow,
@@ -121,6 +123,12 @@ function addedToLayoutMsg(layoutName: string, names: string[], lang: Lang): stri
 // on every call
 const EMPTY_TAG_SET: ReadonlySet<string> = new Set()
 const EMPTY_TYPE_SET: ReadonlySet<TableType> = new Set()
+
+const NOTATIONS = [
+  { value: 'simple', en: 'Simple', ru: 'Простая' },
+  { value: 'crow', en: 'Crow’s Foot', ru: 'Crow’s Foot' },
+  { value: 'minmax', en: 'Min–Max', ru: 'Min–Max' },
+] as const
 
 const VIEW_MODES: { value: ViewMode; en: string; ru: string }[] = [
   { value: 'extended',  en: 'Extended',  ru: 'Расширенный' },
@@ -296,6 +304,14 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
   const [typeFilters, setTypeFilters] = useState<Record<string, Set<TableType>>>({})
   const [typesOpen, setTypesOpen] = useState(false)
   const typesBtnRef = useRef<HTMLDivElement>(null)
+  const [notation, setNotation] = useState<Notation>(() =>
+    NOTATIONS.find(n => n.value === localStorage.getItem('travis_notation'))?.value ?? 'simple')
+  const [notationOpen, setNotationOpen] = useState(false)
+  const notationRef = useRef<HTMLDivElement>(null)
+  useCloseOnOutsideClick(notationOpen, notationRef, useCallback(() => setNotationOpen(false), []))
+  const [editingRelation, setEditingRelation] = useState<EdgeEndpoint | null>(null)
+  const relationTable = schema?.tables.find(t => t.name === editingRelation?.table)
+  const relationColumn = relationTable?.columns.find(c => c.name === editingRelation?.column)
   const [viewModeOpen, setViewModeOpen] = useState(false)
   const viewModeBtnRef = useRef<HTMLDivElement>(null)
   const [organizeMenu, setOrganizeMenu] = useState<'modes' | 'center' | null>(null)
@@ -1351,7 +1367,7 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
           columns: tb.columns.map(c => {
             if (c.foreignKey?.table !== oldName) return c
             const column = colRename && c.foreignKey.column === colRename.from ? colRename.to : c.foreignKey.column
-            return { ...c, foreignKey: { table: newName, column } }
+            return { ...c, foreignKey: { ...c.foreignKey, table: newName, column } }
           }),
         }
       })
@@ -1624,6 +1640,27 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
                 ))}
               </div>
             )}
+          </div>
+
+          <div className={appStyles.groupsPill} ref={notationRef}
+            onKeyDown={event => { if (event.key === 'Escape') setNotationOpen(false) }}>
+            <button className={appStyles.groupsBtn} aria-expanded={notationOpen}
+              title={lang === 'ru' ? 'Нотация связей' : 'Relationship notation'}
+              onClick={() => setNotationOpen(open => !open)}>
+              <span className={appStyles.toolBtnLabel}>{NOTATIONS.find(n => n.value === notation)?.[lang]}</span>
+              <span className={appStyles.groupsChevron}>▼</span>
+            </button>
+            {notationOpen && <div className={`${appStyles.groupsDropdown} ${appStyles.groupsDropdownNarrow}`}>
+              {NOTATIONS.map(n => <button key={n.value}
+                className={`${appStyles.groupsAllBtn} ${notation === n.value ? appStyles.groupsAllBtnActive : ''}`}
+                onClick={() => {
+                  setNotation(n.value)
+                  localStorage.setItem('travis_notation', n.value)
+                  setNotationOpen(false)
+                }}>
+                <span>{n[lang]}</span>{notation === n.value && <span>✓</span>}
+              </button>)}
+            </div>}
           </div>
 
           {/* Layouts */}
@@ -1923,13 +1960,17 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
               </div>
 
               <ThemeCtx.Provider value={theme}>
-              <ViewModeCtx.Provider value={{ mode: viewMode, lang, bulkExpand, bulkKey, readOnly: canvasReadOnly }}>
+              <ViewModeCtx.Provider value={{ mode: viewMode, notation, lang, bulkExpand, bulkKey, readOnly: canvasReadOnly }}>
                 <HighlightCtx.Provider value={highlightCtxValue}>
                  <EdgeHoverCtx.Provider value={edgeHoverCtxValue}>
                     <ReactFlow
                       nodes={displayNodes}
                       edges={displayEdges}
                       onNodesChange={handleNodesChange}
+                      onEdgeClick={canvasReadOnly ? undefined : (_, edge) => {
+                        const column = edge.data?.sourceColumn
+                        if (typeof column === 'string') setEditingRelation({ table: edge.source, column })
+                      }}
                       onEdgesChange={canvasReadOnly ? undefined : onEdgesChange}
                       onNodeDragStart={handleNodeDragStart}
                       onNodeDrag={handleNodeDrag}
@@ -1991,6 +2032,20 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
             </div>
           </div>
       </div>
+
+      {relationTable && relationColumn?.foreignKey && !canvasReadOnly && (
+        <RelationshipEditor lang={lang} table={relationTable} column={relationColumn}
+          onClose={() => setEditingRelation(null)}
+          onSave={ends => {
+            const tables = schema.tables.map(t => t !== relationTable ? t : {
+              ...t, columns: t.columns.map(c => c !== relationColumn || !c.foreignKey ? c : {
+                ...c, foreignKey: { ...c.foreignKey, ends },
+              }),
+            })
+            applySchema({ ...schema, tables }, nodesRef.current)
+            setEditingRelation(null)
+          }} />
+      )}
 
       {editorState !== null && (() => {
         const editedTable = editorState === 'new' ? null : schema.tables.find(t => t.name === editorState) ?? null

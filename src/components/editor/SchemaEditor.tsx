@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback, useMemo, type MutableRefObject } from 'react'
 import CodeMirror from '@uiw/react-codemirror'
-import { EditorView, type ViewUpdate } from '@codemirror/view'
+import { StateEffect, StateField } from '@codemirror/state'
+import { Decoration, type DecorationSet, EditorView, type ViewUpdate } from '@codemirror/view'
 import { StreamLanguage } from '@codemirror/language'
 import { linter, setDiagnostics, type Diagnostic } from '@codemirror/lint'
 import { oneDark } from '@codemirror/theme-one-dark'
@@ -22,6 +23,7 @@ const schemaLang = StreamLanguage.define<Record<string, never>>({
     if (stream.match(/#[0-9a-f]{6}\b/i)) return 'literal'
     if (stream.eat('{') || stream.eat('}')) return 'bracket'
     if (stream.eat('>')) return 'operator'
+    if (stream.match(/(?:auto|[01]\.\.[1nm]|[1nm])\s*:\s*(?:auto|[01]\.\.[1nm]|[1nm])$/i)) return 'number'
     if (stream.match(/[\w]+(?:\([^)]*\))?(?:\.\w+)*/)) {
       const w = stream.current()
       if (KEYWORDS.has(w)) return 'keyword'
@@ -38,15 +40,27 @@ const schemaLang = StreamLanguage.define<Record<string, never>>({
   tokenTable: {},
 })
 
-const DSL_EXTENSIONS = [schemaLang, linter(null)]
+// Show inferred values without inserting manual overrides into the document.
+const updateHints = StateEffect.define<DecorationSet>()
+const relationHints = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(value, transaction) {
+    for (const effect of transaction.effects) if (effect.is(updateHints)) return effect.value
+    return value.map(transaction.changes)
+  },
+  provide: field => EditorView.decorations.from(field),
+})
+const DSL_EXTENSIONS = [schemaLang, linter(null), relationHints]
 
-function showDiagnostics(view: EditorView, diagnostics: DSLDiagnostic[]) {
+function showDiagnostics(view: EditorView, { diagnostics, autoRelations }: Validation) {
   const total = view.state.doc.lines
   const markers = diagnostics.map((d): Diagnostic => {
     const line = view.state.doc.line(Math.min(Math.max(d.line, 1), total))
     return { from: line.from, to: line.to, severity: 'error', message: d.message }
   })
-  view.dispatch(setDiagnostics(view.state, markers))
+  const hints = Array.from(autoRelations, ([line, pair]) =>
+    Decoration.line({ attributes: { 'data-inferred': pair + ' · auto' } }).range(view.state.doc.line(line).from))
+  view.dispatch(setDiagnostics(view.state, markers), { effects: updateHints.of(Decoration.set(hints)) })
 }
 
 type Positions = Record<string, { x: number; y: number }>
@@ -54,6 +68,7 @@ export type DSLDraftStatus = 'idle' | 'checking' | 'invalid'
 
 interface Validation {
   text: string
+  autoRelations: Map<number, string>
   diagnostics: DSLDiagnostic[]
 }
 
@@ -86,7 +101,7 @@ export function SchemaEditor({ schema, masterPositions, deletionVersion, draftRe
   // One parser result drives the error list, the editor marks and the canvas.
   const validate = useCallback((value: string, applyDraft: boolean) => {
     const result = dslToSchema(value, schemaRef.current)
-    const checked = { text: value, diagnostics: result.diagnostics }
+    const checked = { text: value, diagnostics: result.diagnostics, autoRelations: result.autoRelations }
     validationRef.current = checked
     setValidation(checked)
     if (result.diagnostics.length) {
@@ -142,7 +157,7 @@ export function SchemaEditor({ schema, masterPositions, deletionVersion, draftRe
   useEffect(() => {
     const view = editorViewRef.current
     if (view && validation?.text === view.state.doc.toString()) {
-      showDiagnostics(view, validation.diagnostics)
+      showDiagnostics(view, validation)
     }
   }, [validation])
 
@@ -154,7 +169,7 @@ export function SchemaEditor({ schema, masterPositions, deletionVersion, draftRe
       const view = editorViewRef.current
       if (view === update.view && view.dom.isConnected && view.state.doc === update.state.doc &&
           checked === validationRef.current) {
-        showDiagnostics(view, checked.diagnostics)
+        showDiagnostics(view, checked)
       }
     })
   }, [])
@@ -181,32 +196,53 @@ export function SchemaEditor({ schema, masterPositions, deletionVersion, draftRe
     }
   }, [flushDraft, syncFromSchema])
 
-  const tableNames = useMemo(
-    () => schema.tables.map(t => t.name),
-    [schema.tables]
-  )
+  // Chrome's page search only sees the mounted CodeMirror viewport.
+  useEffect(() => {
+    const find = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey ||
+          (event.code !== 'KeyF' && event.key.toLowerCase() !== 'f')) return
+      if (document.querySelector('dialog[open], [role="dialog"]')) return
+      event.preventDefault()
+      event.stopPropagation()
+      setSearchOpen(true)
+      searchRef.current?.focus()
+      searchRef.current?.select()
+    }
+    window.addEventListener('keydown', find, true)
+    return () => window.removeEventListener('keydown', find, true)
+  }, [])
 
   const searchResults = useMemo(() => {
-    if (!searchQuery.trim()) return tableNames
-    const q = searchQuery.toLowerCase()
-    return tableNames.filter(n => n.toLowerCase().includes(q))
-  }, [searchQuery, tableNames])
+    if (!searchOpen) return []
+    const query = searchQuery.trim().toLowerCase()
+    const headers = []
+    const matches = []
+    const lines = text.split('\n')
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i]
+      const header = /^\s*(Table|Relations|Layout)\b/i.test(line)
+      if (!query && !header) continue
+      const index = line.toLowerCase().indexOf(query)
+      if (index < 0) continue
+      const result = { line: i + 1, index, label: line.trim() }
+      if (header) headers.push(result)
+      else matches.push(result)
+    }
+    return [...headers, ...matches]
+  }, [searchOpen, searchQuery, text])
 
-  const scrollToTable = useCallback((name: string) => {
+  const jumpToMatch = (result: typeof searchResults[number]) => {
     const view = editorViewRef.current
     if (!view) return
-    const doc = view.state.doc.toString()
-    const re = new RegExp(`^Table\\s+${name}\\s*\\{`, 'm')
-    const match = re.exec(doc)
-    if (!match) return
+    const anchor = view.state.doc.line(result.line).from + result.index
     view.dispatch({
-      selection: { anchor: match.index },
-      effects: EditorView.scrollIntoView(match.index, { y: 'start', yMargin: 24 }),
+      selection: { anchor, head: anchor + searchQuery.trim().length },
+      effects: EditorView.scrollIntoView(anchor, { y: 'start', yMargin: 24 }),
     })
-    view.focus()
     setSearchOpen(false)
     setSearchQuery('')
-  }, [])
+    view.focus()
+  }
 
   const scrollToError = (lineNumber: number) => {
     const view = editorViewRef.current
@@ -219,12 +255,25 @@ export function SchemaEditor({ schema, masterPositions, deletionVersion, draftRe
     view.focus()
   }
 
-  const handleSearchKeyDown = useCallback((e: React.KeyboardEvent) => {
-    if (e.key === 'Escape') { setSearchOpen(false); setSearchQuery('') }
-    if (e.key === 'ArrowDown') { e.preventDefault(); setSelectedIdx(i => Math.min(i + 1, searchResults.length - 1)) }
-    if (e.key === 'ArrowUp') { e.preventDefault(); setSelectedIdx(i => Math.max(i - 1, 0)) }
-    if (e.key === 'Enter' && searchResults[selectedIdx]) scrollToTable(searchResults[selectedIdx])
-  }, [searchResults, selectedIdx, scrollToTable])
+  const handleSearchKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Escape') {
+      e.stopPropagation()
+      setSearchOpen(false)
+      setSearchQuery('')
+      editorViewRef.current?.focus()
+    }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      const next = Math.max(0, Math.min(selectedIdx + (e.key === 'ArrowDown' ? 1 : -1), searchResults.length - 1))
+      setSelectedIdx(next)
+      setVisibleCount(count => Math.max(count, next + 1))
+      requestAnimationFrame(() => containerRef.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest' }))
+    }
+    if (e.key === 'Enter' && searchResults[selectedIdx]) {
+      e.preventDefault()
+      jumpToMatch(searchResults[selectedIdx])
+    }
+  }
 
   useEffect(() => { setSelectedIdx(0); setVisibleCount(12) }, [searchQuery])
   useEffect(() => { if (searchOpen) searchRef.current?.focus() }, [searchOpen])
@@ -241,11 +290,11 @@ export function SchemaEditor({ schema, masterPositions, deletionVersion, draftRe
 
         <button
           onClick={() => setSearchOpen(o => !o)}
-          title="Search table (Ctrl+F)"
+          title="Search DSL (⌘F / Ctrl+F)"
           className={`${styles.searchBtn} ${searchOpen ? styles.searchBtnActive : ''}`}
         >
           <span>⌕</span>
-          <span>Find table</span>
+          <span>Find in DSL</span>
         </button>
 
         <span role="status" className={`${styles.status} ${checking ? '' : diagnostics.length ? styles.statusError : styles.statusOk}`}>
@@ -262,21 +311,24 @@ export function SchemaEditor({ schema, masterPositions, deletionVersion, draftRe
             value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
             onKeyDown={handleSearchKeyDown}
-            placeholder={`Search in ${tableNames.length} tables...`}
+            placeholder="Search tables, relations, layouts…"
+            aria-label="Search DSL"
             className={styles.searchInput}
           />
 
           {searchResults.length > 0 && (
             <div className={styles.dropdown}>
-              {searchResults.slice(0, visibleCount).map((name, i) => (
+              {searchResults.slice(0, visibleCount).map((result, i) => (
                 <button
-                  key={name}
-                  onMouseDown={() => scrollToTable(name)}
+                  key={result.line}
+                  aria-current={i === selectedIdx}
+                  onMouseDown={event => event.preventDefault()}
+                  onClick={() => jumpToMatch(result)}
                   onMouseEnter={() => setSelectedIdx(i)}
                   className={`${styles.dropdownItem} ${i === selectedIdx ? styles.dropdownItemSelected : ''}`}
                 >
-                  <span className={styles.dropdownItemTableLabel}>Table</span>
-                  {name}
+                  <span className={styles.dropdownItemTableLabel}>{result.line}</span>
+                  {result.label}
                 </button>
               ))}
               {searchResults.length > visibleCount && (
@@ -296,7 +348,7 @@ export function SchemaEditor({ schema, masterPositions, deletionVersion, draftRe
           )}
 
           {searchQuery && searchResults.length === 0 && (
-            <div className={styles.noResults}>No table found</div>
+            <div className={styles.noResults}>No matches</div>
           )}
         </div>
       )}

@@ -1,0 +1,47 @@
+import type { Cardinality, Column, Ends, Table } from '../types/schema'
+
+export type Notation = 'simple' | 'crow' | 'minmax'
+
+// Source is the referencing table, always on the left in Relations.
+// A junction has two physical FKs. Neither is itself a many-to-many edge.
+export function inferEnds(table: Table, column: Column): Ends {
+  const unique = column.unique || (column.primaryKey && !table.columns.some(c => c !== column && c.primaryKey))
+  return {
+    source: unique ? '0..1' : '0..N',
+    target: column.nullable && !column.primaryKey ? '0..1' : '1..1',
+  }
+}
+
+export function simpleEnds({ source, target }: Ends) {
+  const left = source.endsWith('N') ? 'n' : '1'
+  const right = target.endsWith('N') ? (left === 'n' ? 'm' : 'n') : '1'
+  return { source: left, target: right }
+}
+
+function shorthand(value?: Cardinality) {
+  if (!value) return 'auto'
+  if (value === '1..1') return '1'
+  return value === '0..N' ? 'n' : value
+}
+
+export function relationSuffix(ends?: Partial<Ends>) {
+  if (!ends?.source && !ends?.target) return ''
+  const left = shorthand(ends.source)
+  const right = shorthand(ends.target)
+  return ' ' + left + ':' + (left === 'n' && right === 'n' ? 'm' : right)
+}
+
+const END = '(auto|1|n|m|[01]\\.\\.[1nm])'
+const PAIR = new RegExp('^' + END + '\\s*:\\s*' + END + '$', 'i')
+
+export function parseEnds(text?: string): Partial<Ends> | undefined | null {
+  if (!text || /^auto$/i.test(text)) return undefined
+  const match = PAIR.exec(text)
+  if (!match) return null
+  const ends: Partial<Ends> = {}
+  for (const [key, token] of [['source', match[1]], ['target', match[2]]] as const) {
+    const value = token.toUpperCase().replace('M', 'N')
+    if (value !== 'AUTO') ends[key] = value === '1' ? '1..1' : value === 'N' ? '0..N' : value as Cardinality
+  }
+  return ends.source || ends.target ? ends : undefined
+}
