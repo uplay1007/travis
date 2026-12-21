@@ -92,8 +92,10 @@ export function OrthoEdge({
   const touchesFocus = source === hl.focusTable || target === hl.focusTable
   // group mode: any edge between two selected tables lights up.
   // normal mode: only edges touching the focused table (its direct FKs).
-  const edgeHighlighted = hl.active && (hl.groupMode ? bothLit : (touchesFocus && bothLit))
-  const edgeDimmed = hl.active && !edgeHighlighted
+  const edgeHighlighted = hl.preview?.edgeId
+    ? hl.preview.edgeId === id
+    : hl.active && (hl.groupMode ? bothLit : (touchesFocus && bothLit))
+  const edgeDimmed = (hl.active || !!hl.preview?.edgeId) && !edgeHighlighted
 
   const activeColor = edgeHighlighted
     ? (source === hl.focusTable ? sourceColor : targetColor) ?? color

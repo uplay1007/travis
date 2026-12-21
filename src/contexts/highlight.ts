@@ -3,6 +3,7 @@ import { createContext } from 'react'
 export type TableSelectionGesture = 'toggle' | 'related' | 'exclusive'
 
 export interface HighlightCtxValue {
+  preview?: { names: string[]; edgeId?: string }
   active: boolean
   highlighted: Set<string>   // lit set: focus + FK neighbors, or the manual selection
   selected: ReadonlySet<string>

@@ -1,5 +1,6 @@
+import { RelationshipEditor } from './RelationshipEditor'
 import { useState, useEffect } from 'react'
-import type { Table, ForeignKey } from '../../types/schema'
+import type { Column, Table, ForeignKey } from '../../types/schema'
 import { tableColor } from '../../utils/colors'
 import { isForeignKeyTarget } from '../../utils/foreignKeys'
 import type { Lang } from '../../i18n'
@@ -8,15 +9,19 @@ import styles from './FKPicker.module.css'
 interface Props {
   tables: Table[]
   lang: Lang
-  value: ForeignKey | undefined
+  source: Table
+  column: Column
   onChange: (fk: ForeignKey | undefined) => void
   onClose: () => void
 }
 
-export function FKPicker({ tables, lang, value, onChange, onClose }: Props) {
+export function FKPicker({ tables, lang, source, column, onChange, onClose }: Props) {
+  const value = column.foreignKey
+  const [pendingKey, setPendingKey] = useState<ForeignKey>()
   const [selectedTable, setSelectedTable] = useState<Table | null>(null)
 
   useEffect(() => {
+    if (pendingKey) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         if (selectedTable) setSelectedTable(null)
@@ -25,11 +30,15 @@ export function FKPicker({ tables, lang, value, onChange, onClose }: Props) {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [selectedTable, onClose])
+  }, [pendingKey, selectedTable, onClose])
 
-  const handlePickColumn = (table: Table, colName: string) => {
-    onChange({ table: table.name, column: colName })
-    onClose()
+  if (pendingKey) {
+    return <RelationshipEditor lang={lang} table={source} column={column} pendingKey={pendingKey}
+      onBack={() => setPendingKey(undefined)} onClose={onClose}
+      onSave={ends => {
+        onChange({ ...pendingKey, ends })
+        onClose()
+      }} />
   }
 
   return (
@@ -67,6 +76,10 @@ export function FKPicker({ tables, lang, value, onChange, onClose }: Props) {
             <>
               {value && (
                 <>
+                  <button className={styles.tableBtn} onClick={() => setPendingKey(value)}>
+                    {lang === 'ru' ? 'Настроить связь' : 'Edit relationship'}
+                    <span className={styles.tableArrow}>›</span>
+                  </button>
                   <button
                     onClick={() => { onChange(undefined); onClose() }}
                     className={styles.clearBtn}
@@ -105,7 +118,7 @@ export function FKPicker({ tables, lang, value, onChange, onClose }: Props) {
               return (
                 <button
                   key={col.name}
-                  onClick={() => handlePickColumn(selectedTable, col.name)}
+                  onClick={() => setPendingKey(isSelected ? value : { table: selectedTable.name, column: col.name })}
                   className={styles.colBtn}
                   disabled={!isForeignKeyTarget(col)}
                 >

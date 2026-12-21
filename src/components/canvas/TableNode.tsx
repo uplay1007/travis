@@ -143,8 +143,9 @@ export const TableNode = memo(({ data }: NodeProps) => {
     return () => clearTimeout(t)
   }, [expanded, nodeId, updateNodeInternals, viewMode, table.columns, table.tags, table.type])
 
+  const preview = hl.preview?.names.includes(table.name)
   const isHighlighted = hl.active && hl.highlighted.has(table.name)
-  const isDimmed = hl.active && !hl.highlighted.has(table.name)
+  const isDimmed = !preview && hl.active && !hl.highlighted.has(table.name)
   const isFocus = hl.active && hl.focusTable === table.name
   const isSelected = hl.selected.has(table.name)
 
@@ -201,6 +202,7 @@ export const TableNode = memo(({ data }: NodeProps) => {
     styles.node,
     isHighlighted ? styles.nodeHighlighted : '',
     isFocus ? styles.nodeFocus : '',
+    preview ? styles.nodePreview : '',
     isSelected ? styles.nodeSelected : '',
     isDimmed ? styles.nodeDimmed : '',
   ].filter(Boolean).join(' ')
@@ -298,7 +300,7 @@ export const TableNode = memo(({ data }: NodeProps) => {
       {tip.open && (
         <CommentTooltip
           anchor={card}
-          aboveCard
+          scaleWithCard
           tags={table.tags}
           id={tooltipId}
           heading={table.name}
