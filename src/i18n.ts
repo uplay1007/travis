@@ -2,7 +2,7 @@ export type Lang = 'en' | 'ru'
 
 export const T = {
   en: {
-    appName: 'TabVis',
+    appName: 'TraVis DB',
     tables: 'tables',
     newTable: '+ New Table',
     loadNew: '← Load new schema',
@@ -78,7 +78,7 @@ export const T = {
     fileReadError: 'Could not open the schema file.',
   },
   ru: {
-    appName: 'TabVis',
+    appName: 'TraVis DB',
     tables: 'таблиц',
     newTable: '+ Новая таблица',
     loadNew: '← Загрузить новую',

@@ -1,6 +1,6 @@
-# TabVis third-party notices
+# TraVis DB third-party notices
 
-The [TabVis license](LICENSE) covers the original application. Each third-party component keeps its own terms. Open **File → Licenses** or visit `./licenses.html` in the running app to view the notices and download the Eclipse sources. These files are served locally, including during development.
+The [TraVis DB license](LICENSE) covers the original application. Each third-party component keeps its own terms. Open **File → Licenses** or visit `./licenses.html` in the running app to view the notices and download the Eclipse sources. These files are served locally, including during development.
 
 ## Distributed files
 
@@ -9,7 +9,7 @@ The [TabVis license](LICENSE) covers the original application. Each third-party 
 | File | Contents |
 | --- | --- |
 | `licenses.html` | Readable terms and links to the local copies |
-| `LICENSE.txt` | TabVis terms |
+| `LICENSE.txt` | TraVis DB terms |
 | `THIRD_PARTY_NOTICES.txt` | Third-party licenses, notices and instructions for getting sources |
 | `assets/dagre.esm.js.LEGAL.txt` | Original notice referenced by Dagre's JS |
 | `licenses/elkjs-0.11.1-sources.zip` | Source archive for the Eclipse components |
@@ -21,7 +21,7 @@ Keep these files with the application, including when hosting under a subdirecto
 
 The source code of [elkjs 0.11.1](https://github.com/kieler/elkjs/tree/0.11.1), [Eclipse Layout Kernel](https://github.com/eclipse-elk/elk/tree/c831ba4613dfd6b0055851193956560351d2f907), Xtext Xbase and Xtend 2.36.0 is available under [EPL-2.0](https://www.eclipse.org/legal/epl-2.0/). EMF GWT Common and Ecore 2.12.4 sources are available under [EPL-1.0](licenses/EPL-1.0.txt).
 
-**[Download the corresponding source archive](public/licenses/elkjs-0.11.1-sources.zip)**. It includes upstream license texts, source locations, archive digests and build notes. The JS wrapper and bundled worker are taken from the published release. TabVis bundles and minifies the JS without patching the library.
+**[Download the corresponding source archive](public/licenses/elkjs-0.11.1-sources.zip)**. It includes upstream license texts, source locations, archive digests and build notes. The JS wrapper and bundled worker are taken from the published release. TraVis DB bundles and minifies the JS without patching the library.
 
 The [release notes](https://github.com/kieler/elkjs/releases/tag/0.11.1) display an older hash as the link label. The linked commit `c831ba4` contains the cycle breakers found in the shipped worker, including `BFSNodeOrderCycleBreaker` and `SCCModelOrderCycleBreaker`. The archive contains the plugin sources selected by [build.gradle](https://github.com/kieler/elkjs/blob/0.11.1/build.gradle). The [upstream notice](licenses/elk-NOTICE.md) also describes other parts of the Eclipse project. Its libavoid plugin is outside this build.
 

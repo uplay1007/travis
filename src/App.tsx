@@ -1072,7 +1072,7 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
     [splitView, schema, layoutPositions, serializeSchema],
   )
 
-  // Export the whole schema to a draw.io file — one page per TabVis layout
+  // Export the whole schema to a draw.io file — one page per TraVis DB layout
   // plus an "All tables" page, switchable as tabs in draw.io (like sheets in
   // a spreadsheet), each keeping that view's own table set and positions.
   const getDrawioContent = (schemaOut: Schema, positions: DrawioPage['positions']) => {

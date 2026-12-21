@@ -74,7 +74,7 @@ function licenseAssets(headers) {
 is available under EPL-2.0. EMF GWT 2.12.4 sources are available under EPL-1.0.
 Download ${sourceZip} next to this file.
 The archive includes the upstream licenses and source locations.
-TabVis bundles and minifies the published JS without patching the library.`
+TraVis DB bundles and minifies the published JS without patching the library.`
   const sections = [...groups].map(([body, names]) => ({
     title: names.join('\n'), body,
   }))
@@ -97,14 +97,14 @@ TabVis bundles and minifies the published JS without patching the library.`
 export function licenses() {
   const elk = 'node_modules/elkjs/lib/elk.bundled.js'
   checkFile(elk, '20dd2114d683ce758b3ce19bcc56e28a504a617b0d280f760407c37314631d0e')
-  checkFile(`public/${sourceZip}`, '90a4be4fe13f66a36bd48c07bdf18665af96c0bcdc56ea844ede7f88b9dce430')
+  checkFile(`public/${sourceZip}`, '2db0b34cc76c4ae5b048eb48fba654e6a2aecde10c020ab22215b24c4ab1350a')
   const headers = text(elk).match(/\/\*+\n \* Copyright \(c\) \d+ Kiel University.*?\*\//gs)
   if (headers?.length !== 2) throw new Error('Review the upstream elkjs headers')
   const assets = licenseAssets(headers.join('\n'))
   // Mark the original copyright blocks as legal comments so minification keeps them.
   const banner = headers.map(h => h.replace('/*', '/*!')).join('\n')
   return {
-    name: 'tabvis-licenses',
+    name: 'travis-db-licenses',
     config: () => ({ build: { rollupOptions: { output: { banner } } } }),
     configureServer(server) {
       server.middlewares.use((req, res, next) => {

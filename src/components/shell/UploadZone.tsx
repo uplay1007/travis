@@ -56,6 +56,7 @@ export function UploadZone({ lang, theme, onThemeToggle, onOpen }: Props) {
         <div className={styles.navBrand}>
           <Logo size={22} />
           <span>{t.appName}</span>
+          <span className={styles.tagline} lang="en">Trace and Visualise</span>
         </div>
         <div className={styles.navActions}>
           <ThemeSwitch theme={theme} onToggle={onThemeToggle} />
