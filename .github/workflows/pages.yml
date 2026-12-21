@@ -1,4 +1,4 @@
-name: Deploy TraVis to GitHub Pages
+name: Deploy TabVis to GitHub Pages
 
 on:
   push:

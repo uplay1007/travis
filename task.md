@@ -1,4 +1,4 @@
-# DB Viewer — Task Checklist
+# TabVis — Task Checklist
 
 - [x] scaffold Vite project + install deps
 - [x] types/schema.ts

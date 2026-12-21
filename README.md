@@ -1,18 +1,18 @@
-# TraVis
+# TabVis
 
-[Open TraVis in your browser](https://uplay1007.github.io/travis/)
+[Open TabVis in your browser](https://uplay1007.github.io/travis/)
 
-TraVis is a browser-based editor for relational database schemas. It supports designing a model from scratch and inspecting an existing schema before changing it or writing queries. The diagram shows each table's columns and keys, with lines representing foreign-key relationships.
+TabVis is a browser-based editor for relational database schemas. It supports designing a model from scratch and inspecting an existing schema before changing it or writing queries. The diagram shows each table's columns and keys, with lines representing foreign-key relationships.
 
-![TraVis canvas showing seven tables in an order fulfillment schema](screenshots/canvas.png)
+![TabVis canvas showing seven tables in an order fulfillment schema](screenshots/canvas.png)
 
 ## Run locally
 
 Use Node.js 22 or later with npm.
 
 ```sh
-git clone https://github.com/uplay1007/travis.git
-cd travis
+git clone https://github.com/uplay1007/travis.git tabvis
+cd tabvis
 npm ci
 npm run dev
 ```
@@ -21,7 +21,7 @@ Open the local address printed by Vite. Run `npm run build` to type-check the pr
 
 ## Start a project
 
-Choose **Create a schema** to start with an empty canvas, then use **New Table** to define the first table. Choose **Open a schema** to browse for a file or drop it onto the card. TraVis arranges the imported tables automatically when the file has no saved positions.
+Choose **Create a schema** to start with an empty canvas, then use **New Table** to define the first table. Choose **Open a schema** to browse for a file or drop it onto the card. TabVis arranges the imported tables automatically when the file has no saved positions.
 
 To try the editor with a populated schema, choose **Library**, **School**, **Online store**, or **Extra Large**. Extra Large models a marketplace with 70 tables, 97 foreign keys and 10 named layouts covering areas such as inventory, support and loyalty.
 
@@ -64,7 +64,7 @@ The notation menu beside the table view switches between **Simple** (`1`, `n`, `
 
 Open **Schema** to edit the diagram as text. Click inside a table block to centre its card. A relationship line frames both tables and highlights the corresponding path. Search results and diagnostic links use the same navigation. The camera keeps the current zoom whenever the objects fit. Navigation respects the active layout and filters.
 
-![TraVis split view with the schema language editor and an order fulfillment layout](screenshots/schema-editor.png)
+![TabVis split view with the schema language editor and an order fulfillment layout](screenshots/schema-editor.png)
 
 ### Example DSL
 
@@ -118,7 +118,7 @@ Valid edits update the canvas automatically. An **error** in a draft keeps the l
 
 A **warning** allows editing to continue. For example, a one-to-one relationship on a non-unique foreign key can allow more rows than the diagram suggests. Open the warning count to review the line. **Fix** applies the displayed replacement, **Ignore** acknowledges that check, and **Restore** brings it back. Errors cannot be ignored.
 
-## TraVis JSON export
+## TabVis JSON export
 
 Export JSON to share an editable project, including layout positions and acknowledged warnings. The example below describes the same project as the DSL above.
 
@@ -178,18 +178,18 @@ Export JSON to share an editable project, including layout positions and acknowl
 
 </details>
 
-**Ignored warnings travel with the JSON file.** The recipient can restore them from the warning panel. TraVis checks the relationship again when its endpoints, cardinality or relevant constraints change. Removing a relationship and applying that change also clears its acknowledgements. Copying just the DSL leaves acknowledgements behind.
+**Ignored warnings travel with the JSON file.** The recipient can restore them from the warning panel. TabVis checks the relationship again when its endpoints, cardinality or relevant constraints change. Removing a relationship and applying that change also clears its acknowledgements. Copying just the DSL leaves acknowledgements behind.
 
 ## File formats
 
 - **SQL (`.sql`)** imports common PostgreSQL and MySQL table definitions. It reads foreign keys declared in `CREATE TABLE` or added with `ALTER TABLE`. SQL export generates PostgreSQL-oriented DDL from the schema model.
-- **TraVis JSON (`.json`)** supports import and export. It carries table definitions, relationships, groups and saved layouts.
+- **TabVis JSON (`.json`)** supports import and export. It carries table definitions, relationships, groups and saved layouts.
 - **Prisma (`.prisma`), TypeORM (`.ts`), Django and SQLAlchemy (`.py`)** support import from model files.
-- **draw.io (`.drawio`)** exports an editable diagram. The file contains an overview page and one page per named layout. Each table includes all rows. TraVis moves overlapping cards down on the exported page without changing saved positions.
+- **draw.io (`.drawio`)** exports an editable diagram. The file contains an overview page and one page per named layout. Each table includes all rows. TabVis moves overlapping cards down on the exported page without changing saved positions.
 
 ## Local storage
 
-TraVis restores the current session from browser storage. **Save** adds or updates a named entry under **Recent projects** in the same browser. Export the project as TraVis JSON to keep a file copy or move it to another browser.
+TabVis restores the current session from browser storage. **Save** adds or updates a named entry under **Recent projects** in the same browser. Export the project as TabVis JSON to keep a file copy or move it to another browser.
 
 ## Implementation
 
@@ -197,8 +197,12 @@ The application is built with React, TypeScript and Vite. React Flow renders the
 
 Schema conversion starts in [schemaToFlow.ts](src/diagram/schemaToFlow.ts). The [layout modules](src/diagram/layout) calculate table positions. The [edge modules](src/diagram/edges) choose connection points, route lines around cards and render them as SVG.
 
-## Author and credits
+## License and credits
 
-TraVis was created and is maintained by [Ilya Levashov](https://github.com/uplay1007). [drawDB](https://github.com/drawdb-io/drawdb) was an inspiration for the schema editor.
+The [TabVis license](LICENSE) allows free personal and internal business use. You keep your rights to your own schemas and exports. Modifying, distributing or reselling the editor, or running a hosted copy for others, requires written permission.
 
-The theme switch is adapted from work by Madflows on Uiverse. See the [third-party notices](THIRD_PARTY_NOTICES.md).
+Open **Licenses** on the start screen or choose **File → Licenses** in the editor. The page includes the full terms, third-party notices and a downloadable archive of Eclipse component sources. See [Third-party notices](THIRD_PARTY_NOTICES.md) for the source versions and build checks.
+
+TabVis was created and is maintained by [Ilya Levashov](https://github.com/uplay1007). [drawDB](https://github.com/drawdb-io/drawdb) was an inspiration for the schema editor.
+
+The theme switch is adapted from work by [Madflows on Uiverse](https://uiverse.io/Madflows/fresh-fireant-15).

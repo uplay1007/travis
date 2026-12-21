@@ -44,8 +44,8 @@ export function FileMenu({ lang, busy, onNew, onOpen, onSave, onSaveAs, onExport
       trigger.current?.focus()
       return
     }
-    const items = [...(menu.current?.querySelectorAll<HTMLButtonElement>('button') ?? [])]
-    const current = items.indexOf(document.activeElement as HTMLButtonElement)
+    const items = [...(menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])]
+    const current = items.indexOf(document.activeElement as HTMLElement)
     let next: number
     switch (event.key) {
       case 'ArrowDown': next = (current + 1) % items.length; break
@@ -97,6 +97,10 @@ export function FileMenu({ lang, busy, onNew, onOpen, onSave, onSaveAs, onExport
             <button role="menuitem" tabIndex={-1} type="button" aria-label={`${t.exportFile} draw.io`} onClick={() => choose(() => onExport('drawio'))}>draw.io</button>
           </div>
           <button role="menuitem" tabIndex={-1} type="button" onClick={() => choose(onClose)}>{t.closeFile}</button>
+          <a role="menuitem" tabIndex={-1} href="./licenses.html" target="_blank" rel="noopener noreferrer"
+            onClick={() => setOpen(false)}>
+            {t.licenses} <span aria-hidden="true">↗</span>
+          </a>
         </div>
       )}
     </div>

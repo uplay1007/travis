@@ -55,7 +55,7 @@ export function UploadZone({ lang, theme, onThemeToggle, onOpen }: Props) {
       <header className={styles.nav}>
         <div className={styles.navBrand}>
           <Logo size={22} />
-          <span>TraVis</span>
+          <span>{t.appName}</span>
         </div>
         <div className={styles.navActions}>
           <ThemeSwitch theme={theme} onToggle={onThemeToggle} />
@@ -190,6 +190,11 @@ export function UploadZone({ lang, theme, onThemeToggle, onOpen }: Props) {
             </ul>
           </section>
         )}
+        <footer className={styles.footer}>
+          <a href="./licenses.html" target="_blank" rel="noopener noreferrer">
+            {t.licenses} <span aria-hidden="true">↗</span>
+          </a>
+        </footer>
       </main>
     </div>
   )

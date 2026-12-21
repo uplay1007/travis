@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Licenses · TabVis</title>
+  <style>
+    @font-face { font-family: Inter; src: url('./fonts/InterVariable.woff2') format('woff2'); font-weight: 100 900; font-display: swap }
+    :root { color-scheme: light; --bg: #edf0f4; --panel: #fff; --text: #232938; --muted: #465064; --link: #4445ba; --line: #cbd0de }
+    @media (prefers-color-scheme: dark) {
+      :root { color-scheme: dark; --bg: #0f1117; --panel: #191c26; --text: #f0f1f8; --muted: #b6bed3; --link: #b4baff; --line: #343847 }
+    }
+    body { margin: auto; max-width: 760px; padding: 40px 20px 72px; background: var(--bg); color: var(--text); font: 15px/1.6 Inter, system-ui, sans-serif }
+    h1 { font-size: 32px; letter-spacing: -.02em; margin: 0 }
+    h2 { font-size: 20px; letter-spacing: -.01em; margin: 32px 0 8px }
+    a { color: var(--link); text-underline-offset: 3px }
+    p, pre { color: var(--muted) }
+    details, section { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; margin: 10px 0 }
+    section { padding: 18px; border-left: 4px solid #818cf8 }
+    section h2, section p { margin: 0 0 10px }
+    summary, pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 14px 18px }
+    summary { display: flex; gap: 12px; font-weight: 550; cursor: pointer }
+    summary::before { content: '+'; color: var(--link); font-weight: 650 }
+    details[open] > summary::before { content: '−' }
+    summary:hover { color: var(--link) }
+    pre { margin: 0; border-top: 1px solid var(--line); font: 13px/1.65 ui-monospace, monospace }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>TabVis licenses</h1>
+    <p><a href="./LICENSE.txt">TabVis license</a> &nbsp;·&nbsp; <a href="./THIRD_PARTY_NOTICES.txt">All third-party notices</a></p>
+    <details>
+      <summary>TabVis · Terms of use</summary>
+      <pre>{{terms}}</pre>
+    </details>
+    <h2>Third-party software</h2>
+    <section>
+      <h2>Eclipse source code</h2>
+      <p>The source code for elkjs 0.11.1, Eclipse Layout Kernel, Xtext and Xtend 2.36.0
+        is available under EPL-2.0. The archive also includes EMF GWT 2.12.4 under EPL-1.0,
+        the original licenses and build information.</p>
+      <a href="./{{sourceZip}}" download>Download source code (ZIP, 4.1 MB)</a>
+    </section>
+    {{notices}}
+  </main>
+</body>
+</html>

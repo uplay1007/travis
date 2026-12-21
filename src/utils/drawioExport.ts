@@ -140,7 +140,7 @@ function buildPageCells(
 // A drawio file can hold multiple independent <diagram> elements; the editor
 // shows them as switchable tabs along the bottom, like sheets in a
 // spreadsheet. One page per requested view (e.g. "All tables" + one per
-// TraVis layout), each keeping that view's own table set and positions.
+// TabVis layout), each keeping that view's own table set and positions.
 export function exportDrawio(pages: DrawioPage[]): string {
   const diagrams = pages.map((page, pi) => {
     const cells = buildPageCells(page.tables, page.positions)
@@ -155,7 +155,7 @@ export function exportDrawio(pages: DrawioPage[]): string {
   </diagram>`
   })
 
-  return `<mxfile host="TraVis">
+  return `<mxfile host="TabVis">
 ${diagrams.join('\n')}
 </mxfile>
 `

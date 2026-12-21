@@ -1,0 +1,33 @@
+TabVis software license
+
+Copyright (c) 2026 Ilya Levashov. All rights reserved.
+
+You may inspect, download, build and run TabVis free of charge for your own
+use, including use at work and internal use by your organization. You may
+make the copies needed for these purposes and for backup.
+
+You keep your rights to your own data and schemas. You may use, share and
+sell the diagrams, SQL and other files you create with TabVis, subject to
+any rights others hold in the materials you use.
+
+For the original TabVis code and assets, any other use requires prior
+written permission from the copyright holder. This includes modifying the
+software, distributing original or modified copies, sublicensing, reselling
+and operating a hosted version for others. No trademark rights are granted.
+
+This license does not restrict rights granted by applicable law or by the
+terms of the repository hosting platform, including rights to view and
+fork a public repository on GitHub under GitHub's terms.
+
+Third-party components remain governed by their respective licenses.
+Those licenses take precedence for those components. The distribution
+includes their notices and details of source availability in
+THIRD_PARTY_NOTICES.txt and licenses.html.
+
+To the extent permitted by law, TabVis is provided as is, without any
+express or implied warranties, including merchantability, fitness for a
+particular purpose, title and non-infringement. To the same extent, the
+author and third-party contributors disclaim liability for damages
+arising from use or distribution, including lost data or profits.
+
+For permissions, contact Ilya Levashov at https://github.com/uplay1007.
