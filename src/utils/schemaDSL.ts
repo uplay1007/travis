@@ -75,7 +75,13 @@ function columnTypeError(type: string): string | undefined {
 }
 
 export interface DSLDiagnostic { line: number; message: string; fix?: string }
+export interface DSLTarget {
+  table: string
+  relation?: { column: string; target: string }
+}
+
 export interface DSLResult {
+  navigation: Map<number, DSLTarget>
   warnings: (RelationWarning & { line: number })[]
   autoRelations: Map<number, string>
   schema: Schema
@@ -200,6 +206,7 @@ export function dslToSchema(text: string, prevSchema?: Schema): DSLResult {
   // Each table starts with default settings, so omitted properties reset.
   const prevColors = new Map(prevSchema?.tables.map(t => [t.name, t.color]) ?? [])
   const prevLayouts = new Map(prevSchema?.layouts?.map(l => [l.name, l]) ?? [])
+  const navigation = new Map<number, DSLTarget>()
   const diagnostics: DSLDiagnostic[] = []
   const tables: Table[] = []
   const byName = new Map<string, Table>()
@@ -221,6 +228,7 @@ export function dslToSchema(text: string, prevSchema?: Schema): DSLResult {
 
   for (let i = 0; i < lines.length; i++) {
     const lineNo = i + 1
+    if (cur) navigation.set(lineNo, { table: cur.name })
     const line = lines[i].trim()
     if (!line || line.startsWith('//') || line.startsWith('--')) continue
 
@@ -240,6 +248,7 @@ export function dslToSchema(text: string, prevSchema?: Schema): DSLResult {
       const tm = /^Table\s+([^{}]+?)\s*(?:\{\s*(\})?)?$/i.exec(line)
       if (tm) {
         const name = tm[1].trim()
+        navigation.set(lineNo, { table: name })
         if (!IDENT.test(name)) diagnostics.push({ line: lineNo, message: `Invalid table name "${name}" — latin letters, digits and _ only` })
         if (byName.has(name)) diagnostics.push({ line: lineNo, message: `Duplicate table "${name}"` })
         const table: Table = { name, columns: [], tags: [] }
@@ -265,6 +274,7 @@ export function dslToSchema(text: string, prevSchema?: Schema): DSLResult {
         if (key === 'tags' && value.startsWith('[')) {
           while (!value.endsWith(']') && /^\s*(?:"|\]|,|$)/.test(lines[i + 1] ?? '}')) {
             value += '\n' + lines[++i].trim()
+            navigation.set(i + 1, { table: cur.name })
           }
         }
         const error = tableSettings.has(key)
@@ -325,6 +335,7 @@ export function dslToSchema(text: string, prevSchema?: Schema): DSLResult {
     const parsed = parseRelation(rel)
     if (!parsed) { diagnostics.push({ line, message: 'Expected table.column > table.column or table.column < table.column' }); continue }
     const { sT, sC, tT, tC, suffix, ends, reversed } = parsed
+    navigation.set(line, { table: sT, relation: { column: sC, target: tT } })
     if (ends === null) {
       diagnostics.push({ line, message: 'Invalid cardinality. Use n:1, 1:1, n:m, auto:0..1 or 0..N:1..1' })
       continue
@@ -396,6 +407,7 @@ export function dslToSchema(text: string, prevSchema?: Schema): DSLResult {
       const pm = /^([A-Za-z_]\w*)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s*$/.exec(raw)
       if (pm) {
         const [, tblName, xs, ys] = pm
+        navigation.set(line, { table: tblName })
         if (!byName.has(tblName)) diagnostics.push({ line, message: `Unknown table "${tblName}" in layout "${block.name}"` })
         else positions[tblName] = { x: parseFloat(xs), y: parseFloat(ys) }
         continue
@@ -423,5 +435,5 @@ export function dslToSchema(text: string, prevSchema?: Schema): DSLResult {
   if (layouts.length) schema.layouts = layouts
   const ignored = prevSchema?.ignoredWarnings?.filter(key => warnings.some(w => w.key === key))
   if (ignored?.length) schema.ignoredWarnings = ignored
-  return { schema, diagnostics, masterPositions, autoRelations, warnings }
+  return { schema, diagnostics, masterPositions, autoRelations, warnings, navigation }
 }

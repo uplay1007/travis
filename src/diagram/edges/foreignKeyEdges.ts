@@ -4,6 +4,10 @@ import type { Table } from '../../types/schema'
 import { tableAccent } from '../../utils/colors'
 import type { OrthoEdgeData } from './OrthoEdge'
 
+export function foreignKeyId(source: string, target: string, column: string) {
+  return `${source}-${target}-${column}`
+}
+
 export function foreignKeyEdges(tables: Table[]): Edge[] {
   const tableMap = new Map(tables.map(t => [t.name, t]))
   const edges: Edge[] = []
@@ -15,7 +19,7 @@ export function foreignKeyEdges(tables: Table[]): Edge[] {
       if (target === table.name) continue
       const targetTable = tableMap.get(target)
       if (!targetTable) continue
-      const key = `${table.name}-${target}-${col.name}`
+      const key = foreignKeyId(table.name, target, col.name)
       if (seen.has(key)) continue
       seen.add(key)
       edges.push({

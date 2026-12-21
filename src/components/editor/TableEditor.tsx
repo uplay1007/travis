@@ -405,7 +405,8 @@ export function TableEditor({ table, schema, lang, onSave, onClose }: Props) {
         <FKPicker
           tables={otherTables}
           lang={lang}
-          value={columns[fkPickerRow].foreignKey}
+          source={{ name: name.trim() || (lang === 'ru' ? 'Новая таблица' : 'New table'), columns }}
+          column={columns[fkPickerRow]}
           onChange={foreignKey => updateCol(fkPickerRow, { foreignKey })}
           onClose={() => setFkPickerRow(null)}
         />

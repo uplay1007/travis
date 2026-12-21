@@ -26,3 +26,19 @@
 .dialog footer { display: flex; justify-content: flex-end; gap: 10px; }
 .dialog button[type=submit] { background: var(--primary-action, #4f46e5); color: white; }
 .dialog button:hover { border-color: var(--text-muted); }
+
+.back { margin-right: auto; }
+.selectWrap { position: relative; }
+.dialog select { appearance: none; width: 100%; padding-right: 32px; }
+.selectWrap::after {
+  content: '';
+  position: absolute;
+  right: 14px;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-70%) rotate(45deg);
+  pointer-events: none;
+}

@@ -277,3 +277,8 @@
   background: rgba(var(--overlay-rgb), 0.1);
   color: var(--text-on-surface);
 }
+
+/* A DSL preview must not resize the node or invalidate edge routing. */
+.nodePreview {
+  box-shadow: 0 0 0 4px var(--accent, #6366f1), 0 0 28px var(--accent-glow, #6366f155);
+}

@@ -5,7 +5,7 @@ import { Decoration, type DecorationSet, EditorView, type ViewUpdate } from '@co
 import { StreamLanguage } from '@codemirror/language'
 import { linter, setDiagnostics, type Diagnostic } from '@codemirror/lint'
 import { oneDark } from '@codemirror/theme-one-dark'
-import { schemaToDSL, dslToSchema, type DSLResult, type DSLDiagnostic } from '../../utils/schemaDSL'
+import { schemaToDSL, dslToSchema, type DSLResult, type DSLTarget, type DSLDiagnostic } from '../../utils/schemaDSL'
 import type { Schema } from '../../types/schema'
 import styles from './SchemaEditor.module.css'
 
@@ -76,6 +76,7 @@ interface Validation {
   autoRelations: Map<number, string>
   diagnostics: DSLDiagnostic[]
   warnings: DSLResult['warnings']
+  navigation: DSLResult['navigation']
 }
 
 interface Props {
@@ -83,13 +84,14 @@ interface Props {
   masterPositions: Positions
   deletionVersion: number
   draftRef: MutableRefObject<string | null>
+  onNavigate: (target?: DSLTarget) => void
   onSchemaChange: (schema: Schema, masterPositions?: Positions) => void
   onIgnoreChange: (keys: string[]) => void
   onStatusChange: (status: DSLDraftStatus) => void
   width?: number
 }
 
-export function SchemaEditor({ schema, masterPositions, deletionVersion, draftRef, onSchemaChange, onIgnoreChange, onStatusChange, width = 380 }: Props) {
+export function SchemaEditor({ schema, masterPositions, deletionVersion, draftRef, onNavigate, onSchemaChange, onIgnoreChange, onStatusChange, width = 380 }: Props) {
   const fontSize = Math.max(11, Math.min(16, Math.round(13 * width / 380)))
   const schemaRef = useRef(schema)
   schemaRef.current = schema
@@ -109,7 +111,7 @@ export function SchemaEditor({ schema, masterPositions, deletionVersion, draftRe
   // One parser result drives the error list, the editor marks and the canvas.
   const validate = useCallback((value: string, applyDraft: boolean) => {
     const result = dslToSchema(value, schemaRef.current)
-    const checked = { text: value, warnings: result.warnings, diagnostics: result.diagnostics, autoRelations: result.autoRelations }
+    const checked = { text: value, navigation: result.navigation, warnings: result.warnings, diagnostics: result.diagnostics, autoRelations: result.autoRelations }
     validationRef.current = checked
     setValidation(checked)
     if (result.diagnostics.length) {
@@ -169,9 +171,35 @@ export function SchemaEditor({ schema, masterPositions, deletionVersion, draftRe
     }
   }, [validation, schema.ignoredWarnings])
 
+  // The parser indexes lines once per validation. Coalesce keyboard navigation
+  // and ignore cursor movements caused by typing or syncing a new document.
+  const navigationTimer = useRef<number>()
+  const lastTarget = useRef<string>()
+  useEffect(() => () => window.clearTimeout(navigationTimer.current), [])
+
+  const navigate = useCallback((line: number, explicit = false) => {
+    window.clearTimeout(navigationTimer.current)
+    const checked = validationRef.current
+    if (!checked || checked.text !== textRef.current) return
+    const target = checked.navigation.get(line)
+    const key = target && JSON.stringify(target)
+    if (!explicit && key === lastTarget.current) return
+    navigationTimer.current = window.setTimeout(() => {
+      lastTarget.current = key
+      onNavigate(target)
+    }, explicit ? 0 : 90)
+  }, [onNavigate])
+
   const handleEditorUpdate = useCallback((update: ViewUpdate) => {
     const checked = validationRef.current
-    if (!update.docChanged || checked?.text !== update.state.doc.toString()) return
+    if (!update.docChanged) {
+      if (update.selectionSet && update.view.hasFocus && update.state.selection.main.empty) {
+        navigate(update.state.doc.lineAt(update.state.selection.main.head).number)
+      }
+      return
+    }
+    window.clearTimeout(navigationTimer.current)
+    if (checked?.text !== update.state.doc.toString()) return
     // CodeMirror may apply a document update from a prop after the effect above.
     queueMicrotask(() => {
       const view = editorViewRef.current
@@ -180,7 +208,7 @@ export function SchemaEditor({ schema, masterPositions, deletionVersion, draftRe
         showDiagnostics(view, checked, schemaRef.current.ignoredWarnings)
       }
     })
-  }, [])
+  }, [navigate])
 
   const diagnostics = validation?.diagnostics ?? []
   const checking = text !== validation?.text
@@ -215,9 +243,12 @@ export function SchemaEditor({ schema, masterPositions, deletionVersion, draftRe
   const handleBlur = useCallback((e: React.FocusEvent) => {
     if (!containerRef.current?.contains(e.relatedTarget as Node)) {
       isFocused.current = false
+      window.clearTimeout(navigationTimer.current)
+      lastTarget.current = undefined
+      onNavigate()
       if (!flushDraft()) syncFromSchema()
     }
-  }, [flushDraft, syncFromSchema])
+  }, [flushDraft, syncFromSchema, onNavigate])
 
   // Chrome's page search only sees the mounted CodeMirror viewport.
   useEffect(() => {
@@ -265,6 +296,7 @@ export function SchemaEditor({ schema, masterPositions, deletionVersion, draftRe
     setSearchOpen(false)
     setSearchQuery('')
     view.focus()
+    navigate(result.line, true)
   }
 
   const scrollToError = (lineNumber: number) => {
@@ -276,6 +308,7 @@ export function SchemaEditor({ schema, masterPositions, deletionVersion, draftRe
       effects: EditorView.scrollIntoView(line.from, { y: 'center' }),
     })
     view.focus()
+    navigate(line.number, true)
   }
 
   const handleSearchKeyDown = (e: React.KeyboardEvent) => {

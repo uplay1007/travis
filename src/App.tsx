@@ -1,3 +1,5 @@
+import { frameDSLTarget } from './diagram/dslNavigation'
+import type { DSLTarget } from './utils/schemaDSL'
 import { currentIgnores } from './utils/relationChecks'
 import { RelationshipEditor } from './components/editor/RelationshipEditor'
 import type { Notation } from './utils/cardinality'
@@ -723,10 +725,20 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
       .filter(name => selected.has(name) && (!scopedVisibleNames || scopedVisibleNames.has(name)) && !hiddenNames.has(name)))
   }, [schema, selectedTables, highlightTable, scopedVisibleNames, hiddenNames])
 
+  const [dslPreview, setDslPreview] = useState<HighlightCtxValue['preview']>()
+  const navigateDSL = useCallback((target?: DSLTarget) => {
+    const flow = rfInstanceRef.current
+    const canvas = canvasAreaRef.current
+    const preview = target && flow && canvas ? frameDSLTarget(flow, canvas, target) : undefined
+    setDslPreview(preview)
+    if (target && !preview) showToast(lang === 'ru' ? 'Объект не виден в текущем виде' : 'Not visible in the current view')
+  }, [showToast, lang])
+
   const highlightCtxValue = useMemo((): HighlightCtxValue => {
     const focus = highlightTable && actionSelection.has(highlightTable) ? highlightTable : null
     const groupMode = selectedTables.size > 0
     return {
+      preview: splitView ? dslPreview : undefined,
       active: actionSelection.size > 0,
       highlighted: !groupMode && focus && schema ? fkNeighborhood(schema.tables, focus) : actionSelection,
       selected: actionSelection,
@@ -734,7 +746,7 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
       groupMode,
       onHighlight: handleTableClick,
     }
-  }, [highlightTable, selectedTables, actionSelection, schema, handleTableClick])
+  }, [highlightTable, selectedTables, actionSelection, schema, handleTableClick, splitView, dslPreview])
 
   const [edgeHover, setEdgeHover] = useState<{ source: EdgeEndpoint; target: EdgeEndpoint } | null>(null)
   const edgeHoverCtxValue = useMemo(() => ({
@@ -743,7 +755,7 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
     setHover: setEdgeHover,
   }), [edgeHover])
 
-  const handleLayout = useCallback(async (mode: OrganizeMode = 'dependencies', center?: string) => {
+  const handleLayout = useCallback(async (mode: OrganizeMode, center?: string) => {
     const validation = dslStatusRef.current
     if (!schema || !visibleTables.length || layouting || activeLayout?.locked || validation.status !== 'idle') return
     const request = ++layoutRequest.current
@@ -788,7 +800,7 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
     if (!pendingELK || layouting || canvasReadOnly || nodes.length === 0) return
     if (!visibleTables.length || visibleTables.some(t => !sizesRef.current[t.name])) return
     setPendingELK(false)
-    handleLayout()
+    handleLayout('dependencies')
     // eslint-disable-next-line react-hooks/exhaustive-deps -- sizesVersion stands in for sizesRef
   }, [pendingELK, nodes, layouting, handleLayout, visibleTables, sizesVersion, canvasReadOnly])
 
@@ -1750,8 +1762,8 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
           <div className={appStyles.groupsPill} ref={organizeRef}
             onKeyDown={event => { if (event.key === 'Escape') setOrganizeMenu(null) }}>
             <div className={appStyles.organizeButtons}>
-              <button onClick={() => void handleLayout()} disabled={disableOrganize} className={appStyles.groupsBtn}
-                title={lang === 'ru' ? 'Расставить видимые таблицы по зависимостям' : 'Arrange visible tables by dependencies'}>
+              <button onClick={() => void handleLayout('force')} disabled={disableOrganize} className={appStyles.groupsBtn}
+                title={lang === 'ru' ? 'Силовая раскладка' : 'Force-directed layout'}>
                 <span className={appStyles.toolBtnIcon}>⟳</span>
                 <span className={appStyles.toolBtnLabel}>{layouting ? '…' : 'Organize'}</span>
               </button>
@@ -1762,7 +1774,10 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
             {organizeMenu && !disableOrganize && (
               <div className={appStyles.groupsDropdown}>
                 {organizeMenu === 'modes' ? <>
-                  <button className={appStyles.groupsAllBtn} onClick={() => void handleLayout()}>
+                  <button className={appStyles.groupsAllBtn} onClick={() => void handleLayout('force')}>
+                    {lang === 'ru' ? 'Силовая раскладка' : 'Force-directed'}
+                  </button>
+                  <button className={appStyles.groupsAllBtn} onClick={() => void handleLayout('dependencies')}>
                     {lang === 'ru' ? 'По зависимостям' : 'By dependencies'}
                   </button>
                   <button className={appStyles.groupsAllBtn}
@@ -1771,9 +1786,6 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
                   </button>
                   <button className={appStyles.groupsAllBtn} onClick={() => void handleLayout('types')}>
                     {lang === 'ru' ? 'По типам таблиц' : 'By table type'}
-                  </button>
-                  <button className={appStyles.groupsAllBtn} onClick={() => void handleLayout('force')}>
-                    {lang === 'ru' ? 'Силовая раскладка' : 'Force-directed'}
                   </button>
                 </> : <div className={appStyles.centerList}>
                   {visibleTables.map(t => <button key={t.name} className={appStyles.groupsAllBtn}
@@ -1813,6 +1825,7 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
                     masterPositions={masterPositionsRef.current}
                     deletionVersion={deletionVersion}
                     draftRef={dslDraftRef}
+                    onNavigate={navigateDSL}
                     onSchemaChange={handleSchemaFromEditor}
                     onIgnoreChange={ignoredWarnings => {
                       const next = { ...schema, ignoredWarnings }
