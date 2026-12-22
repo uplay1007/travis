@@ -127,13 +127,25 @@ test('all built-in examples round-trip through the editor with Auto preserved', 
   }
 })
 
-test('README snippets work as pasted and screenshots exist', () => {
+test('README snippets work as pasted and local links resolve', () => {
   const markdown = readFileSync('README.md', 'utf8')
   const examples = [...markdown.matchAll(/```text\n([\s\S]*?)\n```/g)]
   assert.ok(examples.length >= 2)
   for (const [, text] of examples) assert.deepEqual(valid(text).warnings, [])
-  const json = JSON.parse(markdown.match(/```json\n([\s\S]*?)\n```/)[1])
-  const imported = structuredToSchema(json)
-  assert.deepEqual(schemaToStructured(imported).Relations, json.Relations)
-  for (const [, file] of markdown.matchAll(/!\[.*?\]\((screenshots\/[^)]+)\)/g)) assert.ok(existsSync(file), file)
+  for (const [, link] of markdown.matchAll(/\]\((?!https?:|#)([^)]+)\)/g)) {
+    assert.ok(existsSync(link), link)
+  }
+})
+
+test('the example project round-trips through JSON and matches its draw.io export', () => {
+  const json = JSON.parse(readFileSync('examples/order-tracking.json', 'utf8'))
+  const { tables, layouts: [overview, ...layouts] } = structuredToSchema(json)
+  assert.deepEqual(schemaToStructured({ tables, layouts }, overview.positions), json)
+  const pages = [overview, ...layouts].map(layout => ({
+    name: layout.name,
+    positions: layout.positions,
+    tables: tables.filter(table => layout.tables.includes(table.name)),
+  }))
+  const diagram = readFileSync('examples/order-tracking.drawio', 'utf8')
+  assert.ok(exportDrawio(pages) === diagram, 'Regenerate the draw.io example from order-tracking.json')
 })

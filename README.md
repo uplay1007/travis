@@ -1,91 +1,108 @@
-# TraVis DB (Trace and Visualise)
+# TraVis DB
 
-[Open TraVis DB in your browser](https://uplay1007.github.io/travis/)
+**[Open the editor](https://uplay1007.github.io/travis/)** · [Example project](examples/order-tracking.json) · [draw.io export](examples/order-tracking.drawio) · [Run locally](#run-locally)
 
-TraVis DB is a browser-based editor for relational database schemas. The name combines **Tra**ce and **Vis**ualise. You can trace foreign keys between tables and visualise the whole schema, whether you start from scratch or import an existing database model.
+TraVis DB (**Tra**ce and **Vis**ualise) lets you design relational databases in your browser. Edit tables on the canvas or in text, trace foreign keys and save several views of one schema. You can work without an account or a database connection.
 
-![TraVis DB canvas showing seven tables in an order fulfillment schema](screenshots/canvas.png)
+![Order tracking schema with six tables, from customers and products to shipments and warehouses](screenshots/canvas.png)
 
-## Run locally
+[Quick start](#quick-start) · [Tables](#tables) · [Relationships](#relationships) · [Schema language](#schema-language) · [Layouts](#layouts) · [Files and storage](#files-and-storage) · [Shortcuts](#shortcuts)
 
-Use Node.js 22 or later with npm.
+## Quick start
 
-```sh
-git clone https://github.com/uplay1007/travis.git travis-db
-cd travis-db
-npm ci
-npm run dev
-```
+The hosted editor follows `master`. To try the version on this branch, [run it locally](#run-locally).
 
-Open the local address printed by Vite. Run `node --test scripts/schema.test.mjs` to check the schema examples, relationships and exports. Run `npm run build` to type-check the project and generate the static site in `dist/`.
+1. Download [order-tracking.json](examples/order-tracking.json) using **Download raw file** on GitHub. Choose **Open a schema** or drop the file onto that card.
+2. Choose **Layouts → Checkout**. Of the six tables, only `customers` and `orders` stay in view. Switch the notation to **Min–Max**.
+3. Open **Schema**, press **Cmd/Ctrl + F** and search for `orders.customer_id`. Press **Enter** to frame both tables and highlight the relationship.
+4. Switch to **Shipping** to follow an order to its warehouse. This layout is locked to keep the cards in place. Return to **All tables** to see the full diagram.
 
-## Start a project
+![Checkout in light mode with the matching DSL line selected and both ends of the relationship highlighted](screenshots/schema-editor.png)
 
-Choose **Create a schema** to start with an empty canvas, then use **New Table** to define the first table. Choose **Open a schema** to browse for a file or drop it onto the card. TraVis DB arranges the imported tables automatically when the file has no saved positions.
+<details>
+<summary>Explore the four built-in examples without downloading a file</summary>
 
-To try the editor with a populated schema, choose **Library**, **School**, **Online store**, or **Extra Large**. Extra Large models a marketplace with 70 tables, 97 foreign keys and 10 named layouts covering areas such as inventory, support and loyalty.
+Choose an example on the start screen. Each opens as an editable project.
 
-![Start screen with four example schemas, from Library to the 70-table Extra Large marketplace](screenshots/start-screen.png)
+| Example | Tables | Foreign keys | Named layouts |
+| --- | ---: | ---: | ---: |
+| Library | 5 | 4 | 0 |
+| School | 12 | 13 | 3 |
+| Online store | 36 | 49 | 6 |
+| Extra Large | 70 | 97 | 10 |
 
-## Explore and edit a schema
+![Start screen with options to create a schema, open a file or try a built-in example](screenshots/start-screen.png)
 
-Hover over a table to see its full name, tags and comment. Hover over a relationship to see the columns and cardinality at each end. Drag cards to adjust their positions.
+</details>
 
-**Organize** runs **Force-directed** on the visible tables. The arrow beside it also offers **By dependencies**, **Around table** and **By table type**. Select one table before choosing **Around table** to use it as the centre.
+## Tables
 
-![Extra Large marketplace after Organize, with all 70 tables visible on the canvas](screenshots/extra-large-organize.png)
+Choose **Create a schema → New Table** to start from scratch. Use **Edit table** to reorder columns, change constraints, add comments and assign a role or tags. The header uses the table's own colour, then its first tag's colour, then the default accent.
 
-Choose **Extended** to read column comments, **Full** to see every column, **Compact** to show primary and foreign keys, or **Collapsed** to work at the table level. **Groups** and **Types** filter the canvas by tag and table role. A named layout can show a subset of the schema and keep its own positions and detail level. For example, a fulfillment layout can include orders, shipments and warehouses while the full model stays available under **All tables**.
+The column switches control the primary key (**PK**), required values (**NN**), uniqueness (**UQ**) and auto-increment (**AI**).
 
-To expand a named layout, select one table and click **Add table**. Direct foreign-key neighbours appear first under **Related to**. Search covers both the related and remaining tables.
+To link two columns, choose **Link** in the **Foreign Key** column. Pick a table and **any target column**, even one without a key. Choose **Confirm**, then **Save changes**. Each source column can have one outgoing link.
 
-![Add tables dialog showing four tables related to products above the Other tables section](screenshots/add-related-tables.png)
+![Edit table showing the orders columns, constraints, comments, tags and customer reference](screenshots/table-editor.png)
 
-Use **Edit table** to change columns, keys and relationships. In the **Foreign Key** column, choose a table and any target column. The picker marks primary keys, unique columns and foreign keys. **Back** returns to the picker. **Confirm** updates the form, and **Save changes** applies the table. Click a line on the canvas to edit an existing relationship directly.
+## Relationships
 
-The notation menu beside the table view switches between **Simple** (`1`, `n`, `m`), **Crow’s Foot** and **Min–Max**. All three use the same relationship settings.
+Hover over a line to highlight its columns. Click it to edit the relationship. Change either menu or type the operator directly between the two names, just as you would in **Schema**.
 
-## Selection and shortcuts
+![Edit relationship showing both Auto values and the editable *--1 operator between columns](screenshots/relationship-editor.png)
 
-| Gesture | Result |
+Read `orders.customer_id *--1 customers.id` from either end. A customer can have **zero or more orders** (`*`). Each order must have **exactly one customer** (`1`). The referencing column comes first in the text, even when its card is on the right of the canvas.
+
+**Simple** shows the maximum at each end. **Min–Max** and **Crow’s Foot** also show whether a match is required. For example, `*--1` and `*--0` both look like `n:1` in Simple. Only the second allows an order without a customer.
+
+| Simple | Possible operators |
 | --- | --- |
-| Click a table | Select the table and highlight its direct neighbours. |
-| Cmd-click (macOS) or Ctrl-click | Add a table to the selection or remove it. |
-| Shift-click | Select the table and its direct foreign-key neighbours in both directions. |
-| Option-click (macOS) or Alt-click | Select the table and neighbours whose only visible partner is that table. |
-| Drag from empty space with the left button | Select cards touched by the rectangle. Drag a selected card to move the group. |
-| Click empty space or press Esc | Clear the canvas selection. |
-| Right-drag or scroll | Pan the canvas. Pinch or use the + and − controls to zoom. |
-| Cmd/Ctrl + F with Schema open | Search the whole DSL. Use ↑ and ↓ to choose a result, Enter to jump and Esc to dismiss. |
-| Cmd/Ctrl + S | Save the current project. |
-| Cmd/Ctrl + Shift + S | Save a JSON copy under a new name. |
+| `1:1` | `0--0`, `0--1`, `1--0`, `1--1` |
+| `1:n` | `0--*`, `0--+`, `1--*`, `1--+` |
+| `n:1` | `*--0`, `*--1`, `+--0`, `+--1` |
+| `n:m` | `*--*`, `*--+`, `+--*`, `+--+` |
 
-## Schema editor
+`0` means zero or one (`0..1`), `1` exactly one (`1..1`), `*` zero or more (`0..N`) and `+` one or more (`1..N`). For example, `0--0` means an optional match on both sides.
 
-Open **Schema** to edit the diagram as text. Click inside a table block to centre its card. A relationship line frames both tables and highlights the corresponding path. Search results and diagnostic links use the same navigation. The camera keeps the current zoom whenever the objects fit. Navigation respects the active layout and filters.
+<details>
+<summary>How Auto, manual values and older files work</summary>
 
-![TraVis DB split view with the schema language editor and an order fulfillment layout](screenshots/schema-editor.png)
+**Auto** follows column constraints independently at each end. A unique foreign key limits the number of matching orders per customer to one. Allowing `null` on that key makes the customer optional. Manual values affect the diagram only. For a many-to-many relationship in SQL, model a junction table with two foreign keys.
 
-### Example DSL
+Typing a compact operator on a new link sets both ends manually. When editing an existing link, unchanged Auto ends continue to follow the constraints. To reset both ends, select **Auto** twice or enter `orders.customer_id > customers.id`.
 
-Paste this into **Schema** in an empty project. It creates two tables and a named layout.
+The DSL also reads older forms such as `customers.id < orders.customer_id 1:n`. It displays the compact operator with the foreign key first. JSON retains arrow syntax to distinguish Auto from explicit settings.
+
+</details>
+
+### Warnings and errors
+
+Try changing `*--1` to `0--1` in **Checkout**. The diagram now says a customer can have at most one order, but `orders.customer_id` allows duplicates. Open the warning and choose **Fix** to restore `*--1`.
+
+![Warning about a non-unique foreign key with a suggested replacement and Fix and Ignore actions](screenshots/warnings.png)
+
+- **Warnings** let you keep working. If the target column lacks its own primary key or unique constraint, the link stays in the diagram and JSON. SQL export comments out that foreign key. This also applies to a single member of a composite primary key.
+- **Ignore** acknowledges a warning. **Restore** brings it back. JSON carries these choices across devices. Changing the link or relevant constraints triggers a fresh check.
+- **Errors** such as missing columns and duplicate links keep the last valid diagram on screen. Select a diagnostic to jump to its line.
+
+## Schema language
+
+Open **Schema** in an empty project and paste this example. Valid changes update the diagram automatically. Click a table block to centre its card, or a relationship line to see the two connected tables. Navigation respects the active layout and filters.
 
 ```text
 Table customers {
-  type: master
-  tags: ["sales"]
+  color: #3874da
   id bigint pk
   email varchar(255) unique
+  region varchar(40)
 }
 
 Table orders {
-  comment: "Orders placed by customers"
-  type: transaction
-  color: #f97316
-  tags: ["sales"]
+  color: #0e9488
   id bigint pk
   customer_id bigint
-  note text null comment "Delivery instructions"
+  "Order date" date
+  total numeric(12,2)
 }
 
 Relations {
@@ -94,147 +111,135 @@ Relations {
 
 Layout "All tables" {
   customers 0 0
-  orders 420 0
-}
-
-Layout "Checkout" {
-  comment: "Order lookup"
-  view compact
-  locked: true
-  customers 0 0
-  orders 0 300
+  orders 410 0
 }
 ```
 
-- **Table** defines a name, settings and one column per line. Use `pk` for a primary key, `unique` for a unique column and `null` to allow missing values. Use double quotes for comments. Table roles are `master`, `transaction`, `reference`, `link`, `dimension` and `fact`. Tags set group membership. A hex colour overrides the default accent.
-- **Relations** lists each link once. Write the referencing column on the left and the referenced column on the right. The two symbols around `--` describe the respective ends of the line.
-- **Layout** stores one `table x y` line per card. The reserved name `"All tables"` holds the overview positions. Named layouts can also set a comment, `locked: true` and a view of `full`, `compact`, `collapsed` or `extended`.
-
-### Reading a relationship
-
-In `orders.customer_id *--1 customers.id`, the `*` beside orders means a customer can have zero or more orders. The `1` beside customers means each order has exactly one customer. If guests can order without an account, allow `null` on `customer_id` and use `*--0` instead.
-
-![The light Schema editor shows orders.customer_id *--1 customers.id alongside its Min–Max diagram](screenshots/relationship-dsl.png)
-
-**Simple** displays only the maximum at each end. Both `*--1` and `*--0` appear as `n:1`. **Min–Max** and **Crow’s Foot** also show whether a related row is required.
-
-| Left end ↓ / Right end → | `0` zero or one | `1` exactly one | `*` zero or more | `+` one or more |
-| --- | --- | --- | --- | --- |
-| `0` · `0..1` | `0--0` | `0--1` | `0--*` | `0--+` |
-| `1` · `1..1` | `1--0` | `1--1` | `1--*` | `1--+` |
-| `*` · `0..N` | `*--0` | `*--1` | `*--*` | `*--+` |
-| `+` · `1..N` | `+--0` | `+--1` | `+--*` | `+--+` |
-
-In **Edit relationship**, type an operator in the middle of the line or choose values in the two menus. Each menu has an **Auto** option. A unique foreign key limits the left end to one row. A nullable foreign key makes the right end optional. Manual settings change how the diagram reads. SQL export uses column constraints.
-
-![Edit relationship with two Auto menus and an editable *--1 operator between the columns](screenshots/relationship-editor.png)
-
-The DSL also accepts older forms such as `orders.customer_id > customers.id` and `customers.id < orders.customer_id 1:n`. The editor converts them to the compact form with the foreign key first. An arrow without a suffix requests Auto for both ends. In a new relationship, typing a compact operator sets both ends manually. When editing an existing relationship, unchanged Auto ends continue to follow the column constraints.
+![Two tables generated from the example with the relationship shown in Min–Max notation](screenshots/relationship-dsl.png)
 
 ### Names with spaces
 
-In the table form, enter the actual name, including spaces. In the DSL, put double quotes around each name that contains spaces, punctuation or non-Latin characters. Double a literal quote inside a name, as in `"Order ""reference"""`.
+Enter the name as written in the table form. In the DSL, quote each table or column name containing spaces, punctuation or non-Latin characters separately. Double a literal quote inside a name, as in `"Order ""reference"""`.
 
 ```text
 Table orders {
   "supplier_id k" bigint
 }
+
 Table "Поставщики" {
   "Supplier ID" bigint pk
 }
+
 Relations {
   orders."supplier_id k" *--1 "Поставщики"."Supplier ID"
 }
 ```
 
-### Errors and warnings
-
-Valid edits update the canvas automatically. An **error**, such as a missing column or a duplicate link, keeps the last valid diagram visible and blocks applying the draft. Select the error to jump to its line.
-
-A **warning** allows editing to continue. Linking to a column without its own primary key or unique constraint keeps the relationship on the diagram and in JSON. SQL export includes the corresponding statement as a comment. A single column of a composite primary key needs its own unique constraint to qualify. For a many-to-many relationship, use a junction table with two foreign keys to represent it in SQL.
-
-Open the warning count to review the line. **Fix** applies a suggested replacement when available, **Ignore** acknowledges that check, and **Restore** brings it back.
-
-## TraVis DB JSON export
-
-Export JSON to share an editable project, including layout positions and acknowledged warnings. The example below describes the same project as the DSL above.
-
-| Field | Contents |
-| --- | --- |
-| `Tables` | Table and column definitions. Optional settings include types, colours, comments, `pk`, `unique` and `nullable`. |
-| `Relations` | One string per link. JSON export keeps arrow syntax to preserve Auto and manual settings separately. Import accepts both arrow and compact forms. |
-| `Layouts` | The overview followed by named layouts. Each named layout includes the tables listed in its `positions` object. |
-| `Groups` | Tags, their colours and the tables carrying each tag. |
-| `IgnoredWarnings` | Optional list of acknowledged checks, keyed by rule, relationship and key constraints. |
-
 <details>
-<summary>Importable JSON example</summary>
+<summary>Table, column and layout settings</summary>
 
-```json
-{
-  "Tables": [
-    {
-      "name": "customers",
-      "type": "master",
-      "columns": [
-        { "name": "id", "type": "bigint", "pk": true },
-        { "name": "email", "type": "varchar(255)", "unique": true }
-      ]
-    },
-    {
-      "name": "orders",
-      "comment": "Orders placed by customers",
-      "type": "transaction",
-      "color": "#f97316",
-      "columns": [
-        { "name": "id", "type": "bigint", "pk": true },
-        { "name": "customer_id", "type": "bigint" },
-        { "name": "note", "type": "text", "nullable": true, "comment": "Delivery instructions" }
-      ]
-    }
-  ],
-  "Relations": ["orders.customer_id > customers.id n:1"],
-  "Layouts": [
-    {
-      "name": "All tables",
-      "parameters": { "view": "full" },
-      "positions": { "customers": { "x": 0, "y": 0 }, "orders": { "x": 420, "y": 0 } }
-    },
-    {
-      "name": "Checkout",
-      "comment": "Order lookup",
-      "parameters": { "view": "compact", "locked": true },
-      "positions": { "customers": { "x": 0, "y": 0 }, "orders": { "x": 0, "y": 300 } }
-    }
-  ],
-  "Groups": [
-    { "tag": "sales", "color": "#f97316", "tables": ["customers", "orders"] }
-  ]
-}
-```
+| Where | Syntax | Purpose |
+| --- | --- | --- |
+| Table | `comment: "Order header"`, `color: #6366f1`, `tags: ["sales"]` | Describe and group a table and set its header colour. |
+| Table | `type: transaction` | Choose a role from `master`, `transaction`, `reference`, `link`, `dimension` or `fact`. |
+| Column | `id bigint pk`, `email text unique` | Declare a primary key or a unique value. Write one column per line. |
+| Column | `note text null comment "Delivery instructions"` | Allow missing values and document the field. |
+| Layout | `orders 410 0` | Place a card at `x y`. `"All tables"` holds the overview positions. |
+| Named layout | `view compact`, `locked: true`, `comment: "Order lookup"` | Set the detail level, lock positions or describe the view. Put each setting on its own line. |
 
 </details>
 
-**Ignored warnings travel with the JSON file.** The recipient can restore them from the warning panel. TraVis DB checks the relationship again when its endpoints, cardinality or relevant constraints change. Removing a relationship and applying that change also clears its acknowledgements. Copying just the DSL leaves acknowledgements behind.
+## Layouts
 
-## File formats
+A layout stores its own set of tables, positions and detail level. Editing a column updates every layout that shows it. **Delete from layout** keeps the table in the schema. Deleting it from **All tables** removes it everywhere.
 
-- **SQL (`.sql`)** imports common PostgreSQL and MySQL table definitions. It reads foreign keys declared in `CREATE TABLE` or added with `ALTER TABLE`. SQL export generates PostgreSQL-oriented DDL from the schema model.
-- **TraVis DB JSON (`.json`)** supports import and export. It carries table definitions, relationships, groups and saved layouts.
-- **Prisma (`.prisma`), TypeORM (`.ts`), Django and SQLAlchemy (`.py`)** support import from model files.
-- **draw.io (`.drawio`)** exports an editable diagram. The overview and every named layout include all rows of each visible table. Header colours follow the table's manual colour, first tag or default accent. TraVis DB moves overlapping cards down on the exported page without changing saved positions.
+1. Select the tables you need and choose **Create layout**. Use **Add to layout** to extend an existing view.
+2. Inside a named layout, select one card and choose **Add table**. Direct neighbours appear first. Shift-click to pick several tables.
+3. Choose **Organize** to group connected tables. Lock the layout when you're happy with the positions.
 
-## Local storage
+![Adding shipments and payments from the list of tables directly connected to orders](screenshots/add-related-tables.png)
 
-Open TraVis DB in another tab or window to work on a second schema. Each tab autosaves its own diagram, positions and active layout. Reloading restores that tab. Duplicating a tab creates an independent draft. **File → Close schema** clears only the current draft. After closing several tabs, use **Recover a draft** on the start screen to reopen one.
+<details>
+<summary>Working with a large schema</summary>
 
-**Recent projects**, theme and notation are shared in the same browser profile. If another window saves or deletes a named project while you are working on it, **Save** offers to keep your version as a separate copy. Export JSON to keep a file backup or move the project to another browser.
+**Organize** uses **Force-directed** by default. Its menu also offers **By dependencies**, **By table type** and **Around table**. Select one card to use it as the centre.
 
-## Implementation
+Use **Groups** to filter by tag and **Types** to filter by table role. Switch between **Extended** for inline comments, **Full** for all columns, **Compact** for primary and foreign keys, and **Collapsed** for headers alone.
 
-The application is built with React, TypeScript and Vite. React Flow renders the canvas, ELK calculates automatic table positions, and CodeMirror provides the DSL editor. Parsing, editing and export run in the browser.
+![The 70 tables of the Extra Large marketplace in Compact view after automatic arrangement](screenshots/extra-large-organize.png)
 
-Schema conversion starts in [schemaToFlow.ts](src/diagram/schemaToFlow.ts). The [layout modules](src/diagram/layout) calculate table positions. The [edge modules](src/diagram/edges) choose connection points, route lines around cards and render them as SVG.
+</details>
+
+## Files and storage
+
+| Format | Import | Export | What it contains |
+| --- | :---: | :---: | --- |
+| [TraVis DB JSON](examples/order-tracking.json) | Yes | Yes | Tables, relationships, groups, layout positions and acknowledged warnings. |
+| SQL (`.sql`) | Yes | Yes | Common PostgreSQL and MySQL table definitions, including foreign keys in `CREATE TABLE` and `ALTER TABLE`. Export generates PostgreSQL DDL. |
+| Prisma (`.prisma`), TypeORM (`.ts`), Django and SQLAlchemy (`.py`) | Yes | — | Table definitions and relationships from model files. |
+| [draw.io](examples/order-tracking.drawio) | — | Yes | An editable overview plus a separate page for each named layout. |
+
+**File → Export → draw.io** keeps header colours and includes every column, even for compact layouts. The exporter moves overlapping tables down on the page without changing their saved positions. Here is the **Shipping** page from the example.
+
+![Shipping page in draw.io with coloured headers for orders, shipments and warehouses](screenshots/drawio-export.png)
+
+<details>
+<summary>Inside a TraVis DB JSON file</summary>
+
+The [example project](examples/order-tracking.json) shows how the parts fit together.
+
+| Field | Contents |
+| --- | --- |
+| `Tables` | Table and column definitions, constraints, comments and header colours. |
+| `Relations` | One string per link. The importer accepts both arrows and compact operators. |
+| `Layouts` | The overview followed by named layouts. Each layout's `positions` keys identify its tables. |
+| `Groups` | Tags, colours and the tables carrying each tag. |
+| `IgnoredWarnings` | Optional acknowledgements tied to a specific relationship, rule and constraints. Copying the DSL alone omits these. |
+
+</details>
+
+### Working in two windows
+
+Open a second tab or window for another schema. Each tab autosaves its own draft and restores its active layout when you reload. Duplicating a tab gives you an independent copy. **File → Close schema** clears only the current draft. Use **Recover a draft** on the start screen to reopen a previous session when several drafts are available.
+
+**Recent projects**, theme and notation are shared within a browser profile. If another window saves or deletes the same named project, **Save** offers to keep your version as a separate copy.
+
+**Keep a JSON backup** before clearing browser data or switching devices. If you imported SQL, use **Save as JSON** to keep the original script intact. Saving back to a SQL file writes generated DDL.
+
+## Shortcuts
+
+| Action | Gesture |
+| --- | --- |
+| Highlight direct neighbours | Click a table |
+| Toggle a table in the selection | Cmd/Ctrl-click |
+| Select a table and all its direct neighbours | Shift-click |
+| Include only neighbours with no other visible partner | Option/Alt-click |
+| Select and move a group | Drag from empty space, then drag a selected card |
+| Clear the selection | Click empty space or press Esc |
+| Pan or zoom | Right-drag or scroll to pan, pinch or use + and − to zoom |
+| Find in **Schema** | Cmd/Ctrl + F, then ↑ or ↓ and Enter. Esc closes search. |
+| Save the project | Cmd/Ctrl + S |
+| Save a JSON copy | Cmd/Ctrl + Shift + S |
+
+## Run locally
+
+Use Node.js 22 or later with npm. For the feature preview, run `git switch codex/travis-db-features` after `cd travis-db` and before `npm ci`.
+
+```sh
+git clone https://github.com/uplay1007/travis.git travis-db
+cd travis-db
+npm ci
+npm run dev
+```
+
+Open the address printed by Vite. Run `node --test scripts/schema.test.mjs` to check the parser, exports and examples. Run `npm run build` to type-check the project and build the static site in `dist/`.
+
+<details>
+<summary>How the editor is built</summary>
+
+TraVis DB uses React, TypeScript and Vite. CodeMirror powers the [schema language](src/utils/schemaDSL.ts). [schemaToFlow.ts](src/diagram/schemaToFlow.ts) converts the model into React Flow nodes and edges. The [layout modules](src/diagram/layout) calculate positions with ELK. The [edge modules](src/diagram/edges) choose connection points, route lines around cards and render them as SVG.
+
+</details>
 
 ## License and credits
 
