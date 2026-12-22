@@ -1,3 +1,4 @@
+import { isForeignKeyTarget } from './foreignKeys'
 import type { Cardinality, Column, Ends, Table } from '../types/schema'
 
 export type Notation = 'simple' | 'crow' | 'minmax'
@@ -5,7 +6,7 @@ export type Notation = 'simple' | 'crow' | 'minmax'
 // Source is the referencing table, regardless of DSL arrow direction.
 // A junction has two physical FKs. Neither is itself a many-to-many edge.
 export function inferEnds(table: Table, column: Column): Ends {
-  const unique = column.unique || (column.primaryKey && !table.columns.some(c => c !== column && c.primaryKey))
+  const unique = isForeignKeyTarget(table, column)
   return {
     source: unique ? '0..1' : '0..N',
     target: column.nullable && !column.primaryKey ? '0..1' : '1..1',
@@ -44,4 +45,20 @@ export function parseEnds(text?: string): Partial<Ends> | undefined | null {
     if (value !== 'AUTO') ends[key] = value === '1' ? '1..1' : value === 'N' ? '0..N' : value as Cardinality
   }
   return ends.source || ends.target ? ends : undefined
+}
+
+const symbols: Record<Cardinality, string> = {
+  '0..1': '0', '1..1': '1', '0..N': '*', '1..N': '+',
+}
+const ranges = new Map(Object.entries(symbols).map(([range, symbol]) => [symbol, range as Cardinality]))
+
+export function formatOperator({ source, target }: Ends) {
+  return symbols[source] + '--' + symbols[target]
+}
+
+export function parseOperator(operator: string): Ends | null {
+  const source = ranges.get(operator[0])
+  const target = ranges.get(operator[3])
+  return source && target && operator.length === 4 && operator.slice(1, 3) === '--'
+    ? { source, target } : null
 }

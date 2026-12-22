@@ -3,7 +3,6 @@ import type { Table, Column, Schema, TableType } from '../../types/schema'
 import { tagColor, PALETTE } from '../../utils/colors'
 import { T, type Lang } from '../../i18n'
 import { useDialog } from '../../contexts/DialogContext'
-import { IDENT } from '../../utils/schemaDSL'
 import { TABLE_TYPES } from '../../utils/tableTypes'
 import { FKPicker } from './FKPicker'
 import styles from './TableEditor.module.css'
@@ -140,10 +139,6 @@ export function TableEditor({ table, schema, lang, onSave, onClose }: Props) {
     const trimmedName = name.trim()
     if (!trimmedName) {
       showNameError(lang === 'ru' ? 'Укажи имя таблицы' : 'Enter a table name')
-      return
-    }
-    if (!IDENT.test(trimmedName)) {
-      showNameError(lang === 'ru' ? 'Только латиница, цифры и _' : 'Latin letters, digits and _ only')
       return
     }
     if (schema.tables.some(entry => entry.name === trimmedName && entry.name !== table?.name)) {

@@ -5,7 +5,7 @@ import { tableAccent } from '../../utils/colors'
 import type { OrthoEdgeData } from './OrthoEdge'
 
 export function foreignKeyId(source: string, target: string, column: string) {
-  return `${source}-${target}-${column}`
+  return [source, target, column].map(part => encodeURIComponent(part).replace(/-/g, '%2D')).join('-')
 }
 
 export function foreignKeyEdges(tables: Table[]): Edge[] {

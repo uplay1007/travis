@@ -1,10 +1,12 @@
 import { checkRelation, formatRelation, parseRelation, type RelationWarning } from './relationChecks'
-import { inferEnds, simpleEnds } from './cardinality'
+import { inferEnds } from './cardinality'
 import type { Schema, Table, Column, Layout } from '../types/schema'
-import { isForeignKeyTarget } from './foreignKeys'
+import { dslName, identifierToken, readIdentifier } from './identifiers'
 import { TABLE_TYPES } from './tableTypes'
 
-export const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/
+const tableLine = new RegExp('^Table\\s+(' + identifierToken + ')\\s*(?:\\{\\s*(\\})?)?$','i')
+const columnLine = new RegExp('^(' + identifierToken + ')(?:\\s+(.+))?$')
+const positionLine = new RegExp('^(' + identifierToken + ')\\s+(-?\\d+(?:\\.\\d+)?)\\s+(-?\\d+(?:\\.\\d+)?)$')
 
 // recognised column types (base name, before any length like varchar(255))
 const KNOWN_TYPES = new Set([
@@ -83,7 +85,7 @@ export interface DSLTarget {
 export interface DSLResult {
   navigation: Map<number, DSLTarget>
   warnings: (RelationWarning & { line: number })[]
-  autoRelations: Map<number, string>
+  updatedRelations: Map<number, string>
   schema: Schema
   diagnostics: DSLDiagnostic[]
   // present only when a Layout "All tables" block was found in the text —
@@ -101,14 +103,14 @@ const ALL_TABLES_LAYOUT = 'All tables'
 export function schemaToDSL(schema: Schema, masterPositions: Record<string, { x: number; y: number }> = {}): string {
   const blocks = schema.tables.map(t => {
     const cols = t.columns.map(c => {
-      const parts = [c.name, c.type]
+      const parts = [dslName(c.name), c.type]
       if (c.primaryKey) parts.push('pk')
-      if (c.unique && !c.primaryKey) parts.push('unique')
+      if (c.unique && (!c.primaryKey || t.columns.some(other => other !== c && other.primaryKey))) parts.push('unique')
       if (c.nullable) parts.push('null')
       if (c.comment) parts.push('comment', JSON.stringify(c.comment))
       return '  ' + parts.join(' ')
     })
-    const lines = [`Table ${t.name} {`]
+    const lines = [`Table ${dslName(t.name)} {`]
     if (t.comment) lines.push(`  comment: ${JSON.stringify(t.comment)}`)
     if (t.type) lines.push(`  type: ${t.type}`)
     if (t.color) lines.push(`  color: ${t.color}`)
@@ -120,7 +122,7 @@ export function schemaToDSL(schema: Schema, masterPositions: Record<string, { x:
   const rels: string[] = []
   for (const t of schema.tables) {
     for (const c of t.columns) {
-      if (c.foreignKey) rels.push(`  ${formatRelation(t.name, c.name, c.foreignKey)}`)
+      if (c.foreignKey) rels.push(`  ${formatRelation(t, c, c.foreignKey)}`)
     }
   }
 
@@ -133,7 +135,7 @@ export function schemaToDSL(schema: Schema, masterPositions: Record<string, { x:
   const posLines = (positions: Record<string, { x: number; y: number }>, allowed?: Set<string>) =>
     Object.entries(positions)
       .filter(([name]) => tableNames.has(name) && (!allowed || allowed.has(name)))
-      .map(([name, p]) => `  ${name} ${Math.round(p.x)} ${Math.round(p.y)}`)
+      .map(([name, p]) => `  ${dslName(name)} ${Math.round(p.x)} ${Math.round(p.y)}`)
       .join('\n')
 
   const layoutBlocks = [
@@ -204,7 +206,7 @@ function applyTableSetting(table: Table, key: string, value: string, previousCol
 export function dslToSchema(text: string, prevSchema?: Schema): DSLResult {
   // Previous colors only validate explicitly written legacy overrides.
   // Each table starts with default settings, so omitted properties reset.
-  const prevColors = new Map(prevSchema?.tables.map(t => [t.name, t.color]) ?? [])
+  const previous = new Map(prevSchema?.tables.map(t => [t.name, t]))
   const prevLayouts = new Map(prevSchema?.layouts?.map(l => [l.name, l]) ?? [])
   const navigation = new Map<number, DSLTarget>()
   const diagnostics: DSLDiagnostic[] = []
@@ -245,11 +247,11 @@ export function dslToSchema(text: string, prevSchema?: Schema): DSLResult {
         mode = 'layout'
         continue
       }
-      const tm = /^Table\s+([^{}]+?)\s*(?:\{\s*(\})?)?$/i.exec(line)
+      const tm = tableLine.exec(line)
       if (tm) {
-        const name = tm[1].trim()
+        const name = readIdentifier(tm[1])
         navigation.set(lineNo, { table: name })
-        if (!IDENT.test(name)) diagnostics.push({ line: lineNo, message: `Invalid table name "${name}" — latin letters, digits and _ only` })
+        if (!name.trim()) diagnostics.push({ line: lineNo, message: "Table name cannot be empty" })
         if (byName.has(name)) diagnostics.push({ line: lineNo, message: `Duplicate table "${name}"` })
         const table: Table = { name, columns: [], tags: [] }
         tables.push(table)
@@ -279,12 +281,18 @@ export function dslToSchema(text: string, prevSchema?: Schema): DSLResult {
         }
         const error = tableSettings.has(key)
           ? `Duplicate table setting "${key}"`
-          : applyTableSetting(cur, key, value, prevColors.get(cur.name))
+          : applyTableSetting(cur, key, value, previous.get(cur.name)?.color)
         if (error) diagnostics.push({ line: lineNo, message: error })
         tableSettings.add(key)
         continue
       }
-      const [, colName, rawDefinition = ''] = /^(\S+)(?:\s+(.+))?$/.exec(line)!
+      const match = columnLine.exec(line)
+      if (!match) {
+        diagnostics.push({ line: lineNo, message: 'Expected a column name and type. Put names with spaces in double quotes.' })
+        continue
+      }
+      const colName = readIdentifier(match[1])
+      const rawDefinition = match[2] ?? ''
       const suffix = /\s+comment\s+("(?:[^"\\]|\\.)*")$/i.exec(rawDefinition)
       const definition = suffix ? rawDefinition.slice(0, suffix.index) : rawDefinition
       const comment = suffix ? parseQuotedComment(suffix[1]) : undefined
@@ -294,7 +302,7 @@ export function dslToSchema(text: string, prevSchema?: Schema): DSLResult {
       if (definition.includes('>')) diagnostics.push({ line: lineNo, message: `Put relations in the Relations { } block, not inside a table` })
       const modifiers = /(?:\s+(?:pk|unique|null))+$/.exec(definition)
       const colType = modifiers ? definition.slice(0, modifiers.index) : definition
-      if (!IDENT.test(colName)) diagnostics.push({ line: lineNo, message: `Invalid column name "${colName}" — latin letters, digits and _ only` })
+      if (!colName.trim()) diagnostics.push({ line: lineNo, message: "Column name cannot be empty" })
       else if (!colType) diagnostics.push({ line: lineNo, message: `Column "${colName}" is missing a type` })
       else {
         const typeError = columnTypeError(colType)
@@ -329,15 +337,16 @@ export function dslToSchema(text: string, prevSchema?: Schema): DSLResult {
   }
 
   const warnings: DSLResult['warnings'] = []
-  const autoRelations = new Map<number, string>()
+  const updatedRelations = new Map<number, string>()
   // validate relations against the parsed tables
   for (const { line, text: rel } of relLines) {
     const parsed = parseRelation(rel)
-    if (!parsed) { diagnostics.push({ line, message: 'Expected table.column > table.column or table.column < table.column' }); continue }
-    const { sT, sC, tT, tC, suffix, ends, reversed } = parsed
+    if (!parsed) { diagnostics.push({ line, message: 'Expected table.column *--1 table.column. Use 0, 1, * or + on each side of --.' }); continue }
+    const { sT, sC, tT, tC, compact, reversed } = parsed
+    let { ends } = parsed
     navigation.set(line, { table: sT, relation: { column: sC, target: tT } })
     if (ends === null) {
-      diagnostics.push({ line, message: 'Invalid cardinality. Use n:1, 1:1, n:m, auto:0..1 or 0..N:1..1' })
+      diagnostics.push({ line, message: 'Invalid cardinality. Use one operator such as *--1 between the columns.' })
       continue
     }
     const src = byName.get(sT)
@@ -348,37 +357,38 @@ export function dslToSchema(text: string, prevSchema?: Schema): DSLResult {
     if (!tgt) { diagnostics.push({ line, message: `Unknown table "${tT}"` }); continue }
     const tgtCol = tgt.columns.find(c => c.name === tC)
     if (!tgtCol) { diagnostics.push({ line, message: `"${tT}" has no column "${tC}"` }); continue }
-    // a source column being a primary key is NOT an error on its own — it's
-    // exactly the shape of a composite-PK junction table (product_tags.tag_id
-    // is both PK and FK) or a 1:1 extension table (child.id PK referencing
-    // parent.id), both legitimate, common patterns.
-    if (!isForeignKeyTarget(tgtCol)) {
-      const fix = isForeignKeyTarget(srcCol) && !tgtCol.foreignKey ? rel.replace(/[<>]/, reversed ? '>' : '<') : undefined
-      diagnostics.push({ line, message: `"${tT}.${tC}" must be a primary key or unique to be referenced`, fix })
-      continue
-    }
     const existing = srcCol.foreignKey
     if (existing) {
       const source = `${sT}.${sC}`
       const target = `${tT}.${tC}`
       const previousTarget = `${existing.table}.${existing.column}`
       const message = target === previousTarget
-        ? `Duplicate relation "${source} > ${target}"`
+        ? `Duplicate relation from ${source} to ${target}`
         : `"${source}" already references "${previousTarget}"`
       diagnostics.push({ line, message })
       continue
     }
-    if (!suffix) {
-      const pair = simpleEnds(inferEnds(src, srcCol))
-      autoRelations.set(line, reversed ? pair.target + ':' + pair.source : pair.source + ':' + pair.target)
+    // The text displays resolved cardinalities. Preserve Auto on unchanged
+    // ends when applying an unrelated edit, even if the FK constraints changed.
+    const oldTable = previous.get(sT)
+    const oldColumn = oldTable?.columns.find(c => c.name === sC)
+    const oldKey = oldColumn?.foreignKey
+    if (compact && ends && oldTable && oldColumn && oldKey?.table === tT && oldKey.column === tC) {
+      const inferred = inferEnds(oldTable, oldColumn)
+      for (const side of ['source', 'target'] as const) {
+        if (!oldKey.ends?.[side] && ends[side] === inferred[side]) delete ends[side]
+      }
+      if (!ends.source && !ends.target) ends = undefined
     }
     srcCol.foreignKey = { table: tT, column: tC, ...(ends && { ends }), ...(reversed && { reversed }) }
+    const canonical = formatRelation(src, srcCol, srcCol.foreignKey)
+    if (canonical !== rel) updatedRelations.set(line, canonical)
     for (const w of checkRelation(src, srcCol, tgt, tgtCol)) warnings.push({ ...w, line })
   }
 
   // validate layout position lines against the parsed tables
   for (const block of layoutBlocks) {
-    const positions: Record<string, { x: number; y: number }> = {}
+    const positions: Record<string, { x: number; y: number }> = Object.create(null)
     let view: Layout['viewMode'] | undefined
     let locked = false
     let comment: string | undefined
@@ -404,9 +414,10 @@ export function dslToSchema(text: string, prevSchema?: Schema): DSLResult {
       // lines, so a table actually named `locked` could be read as the flag.
       const lm = /^locked\s*:\s*(true|false)\s*$/i.exec(raw)
       if (lm) { locked = lm[1].toLowerCase() === 'true'; continue }
-      const pm = /^([A-Za-z_]\w*)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s*$/.exec(raw)
+      const pm = positionLine.exec(raw)
       if (pm) {
-        const [, tblName, xs, ys] = pm
+        const [, token, xs, ys] = pm
+        const tblName = readIdentifier(token)
         navigation.set(line, { table: tblName })
         if (!byName.has(tblName)) diagnostics.push({ line, message: `Unknown table "${tblName}" in layout "${block.name}"` })
         else positions[tblName] = { x: parseFloat(xs), y: parseFloat(ys) }
@@ -435,5 +446,5 @@ export function dslToSchema(text: string, prevSchema?: Schema): DSLResult {
   if (layouts.length) schema.layouts = layouts
   const ignored = prevSchema?.ignoredWarnings?.filter(key => warnings.some(w => w.key === key))
   if (ignored?.length) schema.ignoredWarnings = ignored
-  return { schema, diagnostics, masterPositions, autoRelations, warnings, navigation }
+  return { schema, diagnostics, masterPositions, updatedRelations, warnings, navigation }
 }

@@ -1,4 +1,5 @@
 import type { Table, Column } from '../types/schema'
+import { tableAccent } from './colors'
 
 // Serializes tables + positions into a draw.io (mxGraph) document using the
 // native "table" shape: each table is a container whose rows are two-cell
@@ -32,13 +33,25 @@ function keyBadge(c: Column): string {
 const TABLE_STYLE =
   'shape=table;startSize=30;container=1;collapsible=1;childLayout=tableLayout;' +
   'fixedRows=1;rowLines=0;fontStyle=1;align=center;resizeLast=1;html=1;'
+
+function tableStyle(table: Table) {
+  const accent = tableAccent(table)
+  if (!/^#[a-f\d]{6}$/i.test(accent)) return TABLE_STYLE
+  const [r, g, b] = [1, 3, 5].map(i => {
+    const channel = parseInt(accent.slice(i, i + 2), 16) / 255
+    return channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4
+  })
+  const text = .2126 * r + .7152 * g + .0722 * b > .179 ? '#000000' : '#ffffff'
+  return TABLE_STYLE + 'fillColor=' + accent + ';fontColor=' + text + ';swimlaneFillColor=#ffffff;'
+}
+
 const ROW_STYLE =
   'shape=tableRow;horizontal=0;startSize=0;swimlaneHead=0;swimlaneBody=0;strokeColor=inherit;' +
   'top=0;left=0;bottom=0;right=0;collapsible=0;dropTarget=0;fillColor=none;' +
   'points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=12;html=1;'
 const CELL_STYLE =
   'shape=partialRectangle;html=1;whiteSpace=wrap;connectable=0;strokeColor=inherit;overflow=hidden;' +
-  'fillColor=none;top=0;left=0;bottom=0;right=0;pointerEvents=1;'
+  'fillColor=none;fontColor=#1d2938;top=0;left=0;bottom=0;right=0;pointerEvents=1;'
 // orthogonalEdgeStyle = right-angle (Manhattan) routing, the DB-diagram
 // standard. The FK row's portConstraint=eastwest keeps edges leaving/entering
 // horizontally while letting draw.io choose the correct side (east/west).
@@ -92,7 +105,7 @@ function buildPageCells(
     tableId.set(t.name, id)
     const { x, y, height } = placed.get(t.name)!
     cells.push(
-      `<mxCell id="${id}" value="${esc(t.name)}" style="${TABLE_STYLE}" vertex="1" parent="1">` +
+      `<mxCell id="${id}" value="${esc(esc(t.name))}" style="${tableStyle(t)}" vertex="1" parent="1">` +
         `<mxGeometry x="${x}" y="${y}" width="${TABLE_W}" height="${height}" as="geometry"/></mxCell>`,
     )
 
@@ -112,7 +125,7 @@ function buildPageCells(
       // (html=1); draw.io stores it XML-escaped, so build the raw markup then
       // escape the whole thing.   = non-breaking space between name & type.
       const nameFont = c.primaryKey ? 5 : 0
-      const label = c.type ? `${c.name}  <font color="#8a8a8a">${c.type}</font>` : c.name
+      const label = c.type ? `${esc(c.name)}  <font color="#737373">${esc(c.type)}</font>` : esc(c.name)
       cells.push(
         `<mxCell id="${rid}c1" value="${esc(label)}" style="${CELL_STYLE}align=left;spacingLeft=6;fontStyle=${nameFont};fontSize=12;" vertex="1" parent="${rid}">` +
           `<mxGeometry x="${MARKER_W}" width="${NAME_W}" height="${ROW_H}" as="geometry"/></mxCell>`,

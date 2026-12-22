@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback, useMemo, type MutableRefObject } from 'react'
-import CodeMirror from '@uiw/react-codemirror'
-import { StateEffect, StateField } from '@codemirror/state'
-import { Decoration, type DecorationSet, EditorView, type ViewUpdate } from '@codemirror/view'
+import CodeMirror, { ExternalChange } from '@uiw/react-codemirror'
+import { Transaction } from '@codemirror/state'
+import { EditorView, type ViewUpdate } from '@codemirror/view'
 import { StreamLanguage } from '@codemirror/language'
 import { linter, setDiagnostics, type Diagnostic } from '@codemirror/lint'
 import { oneDark } from '@codemirror/theme-one-dark'
@@ -18,6 +18,7 @@ const schemaLang = StreamLanguage.define<Record<string, never>>({
     if (stream.eatSpace()) return null
     if (stream.match(/"(?:[^"\\]|\\.)*"/)) return 'string'
     if (stream.match(/\/\/[^\n]*/)) return 'comment'
+    if (stream.match(/[01*+]--[01*+]/)) return 'number'
     if (stream.match(/--[^\n]*/)) return 'comment'
     if (stream.match(/(?:type|color|tags|comment)(?=\s*:)/i)) return 'keyword'
     if (stream.match(/#[0-9a-f]{6}\b/i)) return 'literal'
@@ -40,19 +41,9 @@ const schemaLang = StreamLanguage.define<Record<string, never>>({
   tokenTable: {},
 })
 
-// Show inferred values without inserting manual overrides into the document.
-const updateHints = StateEffect.define<DecorationSet>()
-const relationHints = StateField.define<DecorationSet>({
-  create: () => Decoration.none,
-  update(value, transaction) {
-    for (const effect of transaction.effects) if (effect.is(updateHints)) return effect.value
-    return value.map(transaction.changes)
-  },
-  provide: field => EditorView.decorations.from(field),
-})
-const DSL_EXTENSIONS = [schemaLang, linter(null), relationHints]
+const DSL_EXTENSIONS = [schemaLang, linter(null)]
 
-function showDiagnostics(view: EditorView, { diagnostics, autoRelations, warnings }: Validation, ignored?: string[]) {
+function showDiagnostics(view: EditorView, { diagnostics, warnings }: Validation, ignored?: string[]) {
   const total = view.state.doc.lines
   const markers = diagnostics.map((d): Diagnostic => {
     const line = view.state.doc.line(Math.min(Math.max(d.line, 1), total))
@@ -63,9 +54,7 @@ function showDiagnostics(view: EditorView, { diagnostics, autoRelations, warning
     const line = view.state.doc.line(warning.line)
     markers.push({ from: line.from, to: line.to, severity: 'warning', message: warning.message })
   }
-  const hints = Array.from(autoRelations, ([line, pair]) =>
-    Decoration.line({ attributes: { 'data-inferred': pair + ' · auto' } }).range(view.state.doc.line(line).from))
-  view.dispatch(setDiagnostics(view.state, markers), { effects: updateHints.of(Decoration.set(hints)) })
+  view.dispatch(setDiagnostics(view.state, markers))
 }
 
 type Positions = Record<string, { x: number; y: number }>
@@ -73,13 +62,13 @@ export type DSLDraftStatus = 'idle' | 'checking' | 'invalid'
 
 interface Validation {
   text: string
-  autoRelations: Map<number, string>
   diagnostics: DSLDiagnostic[]
   warnings: DSLResult['warnings']
   navigation: DSLResult['navigation']
 }
 
 interface Props {
+  theme: 'light' | 'dark'
   schema: Schema
   masterPositions: Positions
   deletionVersion: number
@@ -91,7 +80,7 @@ interface Props {
   width?: number
 }
 
-export function SchemaEditor({ schema, masterPositions, deletionVersion, draftRef, onNavigate, onSchemaChange, onIgnoreChange, onStatusChange, width = 380 }: Props) {
+export function SchemaEditor({ theme, schema, masterPositions, deletionVersion, draftRef, onNavigate, onSchemaChange, onIgnoreChange, onStatusChange, width = 380 }: Props) {
   const fontSize = Math.max(11, Math.min(16, Math.round(13 * width / 380)))
   const schemaRef = useRef(schema)
   schemaRef.current = schema
@@ -111,7 +100,21 @@ export function SchemaEditor({ schema, masterPositions, deletionVersion, draftRe
   // One parser result drives the error list, the editor marks and the canvas.
   const validate = useCallback((value: string, applyDraft: boolean) => {
     const result = dslToSchema(value, schemaRef.current)
-    const checked = { text: value, navigation: result.navigation, warnings: result.warnings, diagnostics: result.diagnostics, autoRelations: result.autoRelations }
+    // Resolve legacy arrows and changed Auto ends without replacing the
+    // whole document, moving the cursor or adding an extra undo step.
+    const view = editorViewRef.current
+    if (applyDraft && !result.diagnostics.length && result.updatedRelations.size &&
+        view?.state.doc.toString() === value) {
+      const changes = Array.from(result.updatedRelations, ([number, insert]) => {
+        const line = view.state.doc.line(number)
+        return { from: line.from + line.text.length - line.text.trimStart().length, to: line.to, insert }
+      })
+      view.dispatch({ changes, annotations: [ExternalChange.of(true), Transaction.addToHistory.of(false)] })
+      value = view.state.doc.toString()
+      textRef.current = value
+      setText(value)
+    }
+    const checked = { text: value, navigation: result.navigation, warnings: result.warnings, diagnostics: result.diagnostics }
     validationRef.current = checked
     setValidation(checked)
     if (result.diagnostics.length) {
@@ -466,7 +469,7 @@ export function SchemaEditor({ schema, masterPositions, deletionVersion, draftRe
           onUpdate={handleEditorUpdate}
           onCreateEditor={view => { editorViewRef.current = view }}
           extensions={DSL_EXTENSIONS}
-          theme={oneDark}
+          theme={theme === 'light' ? 'light' : oneDark}
           style={{ fontSize }}
           basicSetup={{
             lineNumbers: true,

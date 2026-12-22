@@ -204,12 +204,7 @@
   font-size: 12px;
 }
 
-.colBtn:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-
-.colBtn:not(:disabled):hover {
+.colBtn:hover {
   background: rgba(var(--overlay-rgb), 0.05);
 }
 
@@ -242,6 +237,7 @@
 }
 
 .colName {
+  overflow-wrap: anywhere;
   font-family: monospace;
   font-size: 14px;
   color: var(--text-on-surface);

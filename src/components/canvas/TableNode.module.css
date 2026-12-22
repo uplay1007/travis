@@ -258,8 +258,12 @@
   color: var(--badge-color, #6366f1);
 }
 
+:global([data-theme='light']) .node:not(.nodeHighlighted):not(.nodeFocus) {
+  border-color: #c1cad6;
+}
+
 :global([data-theme='light']) .header {
-  background: color-mix(in srgb, var(--accent) 28%, var(--bg-card));
+  background: color-mix(in srgb, var(--accent) 43%, var(--bg-card));
   box-shadow: inset 0 3px color-mix(in srgb, var(--accent) 75%, var(--bg-card));
 }
 
