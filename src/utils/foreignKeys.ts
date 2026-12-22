@@ -1,5 +1,6 @@
-import type { Column } from '../types/schema'
+import type { Column, Table } from '../types/schema'
 
-export function isForeignKeyTarget(column: Column): boolean {
-  return Boolean(column.primaryKey || column.unique)
+// A single member of a composite primary key need not be unique.
+export function isForeignKeyTarget(table: Table, column: Column): boolean {
+  return Boolean(column.unique || (column.primaryKey && !table.columns.some(c => c !== column && c.primaryKey)))
 }

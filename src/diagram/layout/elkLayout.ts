@@ -1,4 +1,5 @@
 import ELK, { type ElkNode, type ElkExtendedEdge, type ElkPort } from 'elkjs/lib/elk.bundled.js'
+import { foreignKeyId } from '../edges/foreignKeyEdges'
 import { getComponents } from '../tableGraph'
 import { COMPONENT_GAP_X } from '../spacing'
 import type { Layout, Schema, Table } from '../../types/schema'
@@ -60,7 +61,7 @@ function buildPorts(tables: Table[]): Map<string, ElkPort[]> {
 }
 
 function portId(table: string, column: string, side: 'east' | 'west') {
-  return `${table}::${column}::${side}`
+  return [table, column, side].map(encodeURIComponent).join('::')
 }
 
 export async function computeELKLayout(
@@ -101,7 +102,7 @@ export async function computeELKLayout(
         const tgt = col.foreignKey.table
         if (tgt === t.name) continue
         if (!tables.find(x => x.name === tgt)) continue
-        const key = `${t.name}-${tgt}-${col.name}`
+        const key = foreignKeyId(t.name, tgt, col.name)
         if (seen.has(key)) continue
         seen.add(key)
         edges.push({

@@ -214,13 +214,20 @@
   min-height: 0;
 }
 
-.editorWrap [data-inferred]::after {
-  content: attr(data-inferred);
-  color: #9daac0;
-  font-style: italic;
-  margin-left: 1ch;
-  pointer-events: none;
+:global([data-theme='light']) .editorWrap,
+:global([data-theme='light']) .editorWrap :global(.cm-editor) {
+  background: #fff;
+  color: #1d2938;
 }
+
+:global([data-theme='light']) .editorWrap :global(.cm-gutters) {
+  background: #f8fafc;
+  color: #58667a;
+  border-color: #e2e8f0;
+}
+
+:global([data-theme='light']) .statusOk { color: #13724c; }
+:global([data-theme='light']) .searchBtnActive { --search-color: #393c9a; }
 
 .header { flex-wrap: wrap; }
 .root { --warning: #fbbf55; }

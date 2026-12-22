@@ -29,6 +29,10 @@ export function RelationshipMark({ at, side, range, simple, notation, ink, halo 
     ) : (
       <>
         <circle r={4} fill={ink} />
+        {notation === 'minmax' && (
+          <rect x={vertical ? distance - 7 : distance - 15} y={vertical ? -15 : -7}
+            width={vertical ? 14 : 30} height={vertical ? 30 : 14} fill={halo} rx={2} />
+        )}
         <text transform={`translate(${distance} 0) rotate(${-rotation})`}
           textAnchor="middle" dominantBaseline="central" fontSize={11} fontWeight={600}
           fontFamily="monospace" stroke={halo} strokeWidth={4} paintOrder="stroke"

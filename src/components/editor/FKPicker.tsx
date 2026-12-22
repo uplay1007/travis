@@ -2,7 +2,6 @@ import { RelationshipEditor } from './RelationshipEditor'
 import { useState, useEffect } from 'react'
 import type { Column, Table, ForeignKey } from '../../types/schema'
 import { tableColor } from '../../utils/colors'
-import { isForeignKeyTarget } from '../../utils/foreignKeys'
 import type { Lang } from '../../i18n'
 import styles from './FKPicker.module.css'
 
@@ -69,7 +68,8 @@ export function FKPicker({ tables, lang, source, column, onChange, onClose }: Pr
         <div className={styles.body}>
           {selectedTable && (
             <p className={styles.columnHint}>
-              {lang === 'ru' ? 'Для связи выберите столбец с PK или UNIQUE.' : 'Choose a column marked PK or UNIQUE.'}
+              {lang === 'ru' ? 'Можно выбрать любой столбец. Для внешнего ключа в SQL нужен уникальный столбец.' :
+                'Choose any column. A SQL foreign key requires a unique target.'}
             </p>
           )}
           {!selectedTable ? (
@@ -120,19 +120,21 @@ export function FKPicker({ tables, lang, source, column, onChange, onClose }: Pr
                   key={col.name}
                   onClick={() => setPendingKey(isSelected ? value : { table: selectedTable.name, column: col.name })}
                   className={styles.colBtn}
-                  disabled={!isForeignKeyTarget(col)}
                 >
                   <div className={styles.colBtnLeft}>
                     <span
                       className={styles.radio}
                       style={{
-                        '--radio-border': isSelected ? '#6366f1' : 'rgba(255,255,255,0.2)',
+                        '--radio-border': isSelected ? '#6366f1' : 'rgba(var(--overlay-rgb),0.3)',
                         '--radio-bg': isSelected ? '#6366f1' : 'transparent',
                       } as React.CSSProperties}
                     >
                       {isSelected && <span className={styles.radioDot} />}
                     </span>
                     <span className={styles.colName}>{col.name}</span>
+                    {col.primaryKey && <span className={styles.tag}>PK</span>}
+                    {col.unique && <span className={styles.tag}>UQ</span>}
+                    {col.foreignKey && <span className={styles.tag}>FK</span>}
                   </div>
                   <span className={styles.colType}>{col.type}</span>
                 </button>

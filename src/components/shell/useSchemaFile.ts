@@ -7,9 +7,11 @@ import type { Schema } from '../../types/schema'
 export interface OpenResult {
   schema: Schema
   fileHandle?: FileSystemFileHandle
+  fileModified?: number
   positions?: Record<string, { x: number; y: number }>
   saveId?: string
   saveName?: string
+  savedAt?: string
 }
 
 export function useSchemaFile(lang: Lang, onOpen: (result: OpenResult) => void | Promise<void>) {
@@ -29,7 +31,7 @@ export function useSchemaFile(lang: Lang, onOpen: (result: OpenResult) => void |
       const type = detectParser(file.name, content)
       const schema = parseSchema(content, type)
       if (!schema.tables.length && type !== 'json') throw new Error(t.noTablesFound)
-      await onOpen({ schema, fileHandle: handle ?? undefined })
+      await onOpen({ schema, fileHandle: handle ?? undefined, fileModified: file.lastModified })
     } catch (error) {
       setError(error instanceof Error ? error.message : t.fileReadError)
     } finally {

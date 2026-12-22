@@ -1,4 +1,19 @@
 import type { Schema, Table, Column } from '../../types/schema'
+import { quoteIdentifier, readIdentifier } from '../identifiers'
+import { isForeignKeyTarget } from '../foreignKeys'
+
+// Reuse the same identifier grammar in declarations, comments and references.
+function withNames(pattern: RegExp) {
+  const name = /(?:"(?:[^"]|"")*"|`(?:[^`]|``)*`|'(?:[^']|'')*'|\w+)/
+  return new RegExp(pattern.source.replace(/NAME/g, name.source), pattern.flags)
+}
+
+function sqlName(value: string) {
+  const token = value.trim()
+  const quote = token[0]
+  if (quote === '`' || quote === "'") return token.slice(1, -1).split(quote + quote).join(quote)
+  return readIdentifier(token)
+}
 
 // Split column lists and definitions without cutting through type parameters
 // or quoted values (including comma-separated enum labels).
@@ -10,7 +25,7 @@ function splitTopLevel(s: string, separator: RegExp): string[] {
     const char = s[i]
     if (quote) {
       if (char === quote) quote = ''
-      else if (char === '\\') i++
+      else if (quote === "'" && char === '\\') i++
     } else if (char === "'" || char === '"' || char === '`') quote = char
     else if (char === '(') depth++
     else if (char === ')') depth--
@@ -30,63 +45,61 @@ export function parseSQL(text: string): Schema {
   const tables: Table[] = []
 
   // Extract @tags comments before stripping: map tableName → tags[]
-  const tagsMap: Record<string, string[]> = {}
+  const tagsMap = new Map<string, string[]>()
   // Matches -- @tags: x, y followed by optional comments/newlines then CREATE TABLE name
-  const tagsLineRegex = /--\s*@tags:\s*([^\n]+)\s*(?:--[^\n]*\s*|\/\*[\s\S]*?\*\/\s*)*CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?[`"']?(\w+)[`"']?/gi
+  const tagsLineRegex = withNames(/--\s*@tags:\s*([^\n]+)\s*(?:--[^\n]*\s*|\/\*[\s\S]*?\*\/\s*)*CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(NAME)/gi)
   let tm: RegExpExecArray | null
   while ((tm = tagsLineRegex.exec(text)) !== null) {
     const tags = tm[1].split(',').map(t => t.trim()).filter(Boolean)
-    const tableName = tm[2]
-    tagsMap[tableName] = tags
+    tagsMap.set(sqlName(tm[2]), tags)
   }
 
   // Preserve quoted SQL values while stripping source-code comments.
-  const clean = text.replace(/\bE'(?:\\[\s\S]|''|[^'\\])*'|'(?:''|[^'])*'|\/\*[\s\S]*?\*\/|--[^\n]*/gi,
+  const clean = text.replace(/"(?:[^"]|"")*"|\x60[^\x60]*\x60|\bE'(?:\\[\s\S]|''|[^'\\])*'|'(?:''|[^'])*'|\/\*[\s\S]*?\*\/|--[^\n]*/gi,
     token => token.startsWith('/*') || token.startsWith('--') ? ' ' : token)
 
   const comments: { table: string; column?: string; text?: string }[] = []
-  const definitions = clean.replace(/(^|;)\s*COMMENT\s+ON\s+(?:TABLE\s+"?(\w+)"?|COLUMN\s+"?(\w+)"?\s*\.\s*"?(\w+)"?)\s+IS\s+(?:E'((?:\\[\s\S]|''|[^'\\])*)'|'((?:''|[^'])*)'|NULL)\s*(?=;|$)/gi,
+  const definitions = clean.replace(withNames(/(^|;)\s*COMMENT\s+ON\s+(?:TABLE\s+(NAME)|COLUMN\s+(NAME)\s*\.\s*(NAME))\s+IS\s+(?:E'((?:\\[\s\S]|''|[^'\\])*)'|'((?:''|[^'])*)'|NULL)\s*(?=;|$)/gi),
     (_statement, prefix: string, table: string | undefined, columnTable: string, column?: string, escaped?: string, literal?: string) => {
       const value = escaped === undefined
         ? literal?.replace(/''/g, "'")
         : escaped.replace(/''|\\([\s\S])/g, (part, char: string) =>
           part === "''" ? "'" : (COMMENT_ESCAPES[char] ?? char))
-      comments.push({ table: table ?? columnTable, column, text: value || undefined })
+      comments.push({ table: sqlName(table ?? columnTable), column: column && sqlName(column), text: value || undefined })
       return prefix
     })
 
-  const createRegex = /CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?[`"']?(\w+)[`"']?\s*\(([^;]+)\)/gi
+  const createRegex = withNames(/CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(NAME)\s*\(((?:"(?:[^"]|"")*"|'(?:[^']|'')*'|[^;"'])+)\)/gi)
+  const columnPattern = withNames(/^(NAME)\s+(.+)$/s)
+  const referencePattern = withNames(/REFERENCES\s+(NAME)\s*\(\s*(NAME)\s*\)/i)
+  const foreignPattern = withNames(/FOREIGN\s+KEY\s*\(\s*(NAME)\s*\)\s*REFERENCES\s+(NAME)\s*\(\s*(NAME)\s*\)/i)
+  const uniquePattern = withNames(/UNIQUE\s*\(\s*(NAME)\s*\)/i)
   let m: RegExpExecArray | null
 
   while ((m = createRegex.exec(definitions)) !== null) {
-    const name = m[1]
-    const body = m[2]
+    const name = sqlName(m[1])
     const columns: Column[] = []
-    const fkMap: Record<string, { table: string; column: string }> = {}
-
-    // parse FOREIGN KEY constraints first
-    const fkRegex = /FOREIGN\s+KEY\s*\(([^)]+)\)\s*REFERENCES\s+[`"']?(\w+)[`"']?\s*\(([^)]+)\)/gi
-    let fk: RegExpExecArray | null
-    while ((fk = fkRegex.exec(body)) !== null) {
-      const col = fk[1].replace(/[`"']/g, '').trim()
-      fkMap[col] = { table: fk[2], column: fk[3].replace(/[`"']/g, '').trim() }
+    const fkMap = new Map<string, { table: string; column: string }>()
+    const pkInline = new Set<string>()
+    const unique = new Set<string>()
+    const lines = splitTopLevel(m[2], /,/).map(line => line.trim())
+    for (const line of lines) {
+      if (!/^(?:PRIMARY|FOREIGN|CONSTRAINT|UNIQUE)\b/i.test(line)) continue
+      const fk = line.match(foreignPattern)
+      if (fk) fkMap.set(sqlName(fk[1]), { table: sqlName(fk[2]), column: sqlName(fk[3]) })
+      const pk = line.match(/PRIMARY\s+KEY\s*\((.*)\)/is)
+      if (pk) splitTopLevel(pk[1], /,/).forEach(c => pkInline.add(sqlName(c)))
+      const uq = line.match(uniquePattern)
+      if (uq) unique.add(sqlName(uq[1]))
     }
 
-    const pkInline: string[] = []
-    const pkConstraint = body.match(/PRIMARY\s+KEY\s*\(([^)]+)\)/i)
-    if (pkConstraint) {
-      pkConstraint[1].split(',').forEach(c => pkInline.push(c.replace(/[`"']/g, '').trim()))
-    }
-
-    for (const rawLine of splitTopLevel(body, /,/)) {
-      const line = rawLine.trim()
-      if (!line) continue
-      if (/^(PRIMARY|FOREIGN|UNIQUE\s+KEY|KEY|INDEX|CONSTRAINT)\s/i.test(line)) continue
-
-      const colMatch = line.match(/^[`"']?(\w+)[`"']?\s+(.+)$/s)
+    for (const line of lines) {
+      if (!line || /^(PRIMARY|FOREIGN|UNIQUE|KEY|INDEX|CONSTRAINT)\b/i.test(line)) continue
+      const colMatch = line.match(columnPattern)
       if (!colMatch) continue
 
-      const [, colName, definition] = colMatch
+      const colName = sqlName(colMatch[1])
+      const definition = colMatch[2]
       const tokens = splitTopLevel(definition, /\s/).filter(Boolean)
       const constraintIndex = tokens.findIndex((token, index) => index > 0 && COLUMN_CONSTRAINT.test(token))
       const typeTokens = constraintIndex < 0 ? tokens : tokens.slice(0, constraintIndex)
@@ -94,41 +107,34 @@ export function parseSQL(text: string): Schema {
       const colType = typeTokens.join(' ').replace(/^[\w ]+/, name => name.toLowerCase())
 
       // inline REFERENCES: col_name TYPE REFERENCES other_table(other_col)
-      const inlineRef = constraints.match(/REFERENCES\s+[`"']?(\w+)[`"']?\s*\(([^)]+)\)/i)
-      if (inlineRef) {
-        fkMap[colName] = { table: inlineRef[1], column: inlineRef[2].replace(/[`"']/g, '').trim() }
-      }
+      const inlineRef = constraints.match(referencePattern)
+      if (inlineRef) fkMap.set(colName, { table: sqlName(inlineRef[1]), column: sqlName(inlineRef[2]) })
 
-      const isPK = /\bPRIMARY KEY\b/i.test(constraints) || pkInline.includes(colName)
+      const isPK = /\bPRIMARY KEY\b/i.test(constraints) || pkInline.has(colName)
       const col: Column = {
         name: colName,
         type: colType,
         primaryKey: isPK,
         nullable: !isPK && !/\bNOT NULL\b/i.test(constraints),
-        unique: /\bUNIQUE\b/i.test(constraints),
-        foreignKey: fkMap[colName],
+        unique: unique.has(colName) || /\bUNIQUE\b/i.test(constraints),
+        foreignKey: fkMap.get(colName),
       }
       columns.push(col)
     }
 
-    columns.sort((a, b) => {
-      const rank = (c: Column) => c.primaryKey ? 0 : c.foreignKey ? 1 : 2
-      return rank(a) - rank(b)
-    })
-
     const entry: Table = { name, columns }
-    if (tagsMap[name]) entry.tags = tagsMap[name]
+    if (tagsMap.has(name)) entry.tags = tagsMap.get(name)
     tables.push(entry)
   }
 
   // ALTER TABLE ... ADD [CONSTRAINT ...] FOREIGN KEY (...) REFERENCES ...(...)
   const tableByName = new Map(tables.map(t => [t.name, t]))
-  const alterRe = /ALTER\s+TABLE\s+[`"']?(\w+)[`"']?\s+ADD\s+(?:CONSTRAINT\s+[`"']?\w+[`"']?\s+)?FOREIGN\s+KEY\s*\(([^)]+)\)\s*REFERENCES\s+[`"']?(\w+)[`"']?\s*\(([^)]+)\)/gi
+  const alterRe = withNames(/ALTER\s+TABLE\s+(NAME)\s+ADD\s+(?:CONSTRAINT\s+NAME\s+)?FOREIGN\s+KEY\s*\(\s*(NAME)\s*\)\s*REFERENCES\s+(NAME)\s*\(\s*(NAME)\s*\)/gi)
   let a: RegExpExecArray | null
   while ((a = alterRe.exec(definitions)) !== null) {
-    const colName = a[2].replace(/[`"']/g, '').trim()
-    const col = tableByName.get(a[1])?.columns.find(c => c.name === colName)
-    if (col) col.foreignKey = { table: a[3], column: a[4].replace(/[`"']/g, '').trim() }
+    const colName = sqlName(a[2])
+    const col = tableByName.get(sqlName(a[1]))?.columns.find(c => c.name === colName)
+    if (col) col.foreignKey = { table: sqlName(a[3]), column: sqlName(a[4]) }
   }
 
   for (const { table, column, text } of comments) {
@@ -137,7 +143,7 @@ export function parseSQL(text: string): Schema {
     if (annotated) annotated.comment = text
   }
 
-  // re-sort now that ALTER-added FKs are in place (PK → FK → rest)
+  // Sort now that ALTER-added FKs are in place (PK → FK → rest)
   const rank = (c: Column) => c.primaryKey ? 0 : c.foreignKey ? 1 : 2
   for (const t of tables) t.columns.sort((x, y) => rank(x) - rank(y))
 
@@ -177,9 +183,9 @@ export function exportSQL(schema: Schema): string {
 
     const colLines: string[] = []
     for (const col of table.columns) {
-      let line = `  "${col.name}" ${pgType(col.type)}`
+      let line = `  ${quoteIdentifier(col.name)} ${pgType(col.type)}`
       if (!col.nullable) line += ' NOT NULL'
-      if (col.unique && !col.primaryKey) line += ' UNIQUE'
+      if (col.unique && (!col.primaryKey || table.columns.some(c => c !== col && c.primaryKey))) line += ' UNIQUE'
       if (col.primaryKey && !table.columns.some(c => c !== col && c.primaryKey)) {
         line += ' PRIMARY KEY'
       }
@@ -187,22 +193,33 @@ export function exportSQL(schema: Schema): string {
     }
 
     // composite PK, if more than one PK column
-    const pks = table.columns.filter(c => c.primaryKey).map(c => `"${c.name}"`)
+    const pks = table.columns.filter(c => c.primaryKey).map(c => quoteIdentifier(c.name))
     if (pks.length > 1) colLines.push(`  PRIMARY KEY (${pks.join(', ')})`)
 
     parts.push(colLines.length
-      ? `CREATE TABLE "${table.name}" (\n${colLines.join(',\n')}\n);`
-      : `CREATE TABLE "${table.name}" ();`)
+      ? `CREATE TABLE ${quoteIdentifier(table.name)} (\n${colLines.join(',\n')}\n);`
+      : `CREATE TABLE ${quoteIdentifier(table.name)} ();`)
     blocks.push(parts.join('\n'))
   }
 
   // Foreign keys as ALTER TABLE after every table exists — valid regardless of
   // declaration order and cyclic references.
   const fks: string[] = []
+  const targets = new Map(schema.tables.map(t => [t.name, t]))
   for (const table of schema.tables) {
     for (const col of table.columns) {
       if (col.foreignKey) {
-        fks.push(`ALTER TABLE "${table.name}" ADD FOREIGN KEY ("${col.name}") REFERENCES "${col.foreignKey.table}" ("${col.foreignKey.column}");`)
+        const fk = col.foreignKey
+        const target = targets.get(fk.table)
+        const key = target?.columns.find(c => c.name === fk.column)
+        const from = quoteIdentifier(table.name) + ' ADD FOREIGN KEY (' + quoteIdentifier(col.name) + ')'
+        const to = quoteIdentifier(fk.table) + ' (' + quoteIdentifier(fk.column) + ')'
+        const statement = 'ALTER TABLE ' + from + ' REFERENCES ' + to + ';'
+        if (target && key && isForeignKeyTarget(target, key)) {
+          fks.push(statement)
+        } else {
+          fks.push('-- Diagram only (missing or non-unique target): ' + statement.replace(/[\r\n]/g, ' '))
+        }
       }
     }
   }

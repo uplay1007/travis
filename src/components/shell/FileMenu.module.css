@@ -30,7 +30,7 @@
   display: grid;
   gap: 2px;
   min-width: 184px;
-  max-height: min(380px, 70vh);
+  max-height: min(420px, 70vh);
   overflow: auto;
   padding: 6px;
   border: 1px solid rgba(var(--overlay-rgb), 0.17);
@@ -39,7 +39,7 @@
   box-shadow: var(--surface-shadow, 0 12px 32px rgb(0 0 0 / 25%));
 }
 
-.menu button {
+.menu [role="menuitem"] {
   display: block;
   width: 100%;
   padding: 7px 10px;
@@ -50,11 +50,10 @@
   cursor: pointer;
 }
 
-.menu button:hover,
-.menu button:focus { background: rgba(var(--overlay-rgb), 0.09); }
+.menu [role="menuitem"]:is(:hover, :focus) { background: rgba(var(--overlay-rgb), 0.09); }
 
 .trigger:focus-visible,
-.menu button:focus-visible { outline: 2px solid #818cf8; outline-offset: -2px; }
+.menu [role="menuitem"]:focus-visible { outline: 2px solid #818cf8; outline-offset: -2px; }
 
 .exportGroup {
   padding-block: 4px;

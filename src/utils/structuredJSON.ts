@@ -1,4 +1,4 @@
-import { formatRelation, parseRelation, currentIgnores } from './relationChecks'
+import { storedRelation, parseRelation, currentIgnores } from './relationChecks'
 import type { Schema, Table, Column, Layout, TableType, ViewMode } from '../types/schema'
 import { tagColor } from './colors'
 
@@ -65,7 +65,7 @@ export function schemaToStructured(schema: Schema, masterPositions: Record<strin
   const Relations: string[] = []
   for (const t of schema.tables) {
     for (const c of t.columns) {
-      if (c.foreignKey) Relations.push(formatRelation(t.name, c.name, c.foreignKey))
+      if (c.foreignKey) Relations.push(storedRelation(t.name, c.name, c.foreignKey))
     }
   }
 

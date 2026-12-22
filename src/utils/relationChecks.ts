@@ -1,23 +1,35 @@
 import type { Column, Ends, ForeignKey, Schema, Table } from '../types/schema'
-import { inferEnds, parseEnds, relationSuffix } from './cardinality'
+import { formatOperator, inferEnds, parseEnds, parseOperator, relationSuffix } from './cardinality'
+import { columnRef, identifierToken, readIdentifier } from './identifiers'
+import { isForeignKeyTarget } from './foreignKeys'
 
 function swap(ends: Partial<Ends>) {
   return { ...(ends.target && { source: ends.target }), ...(ends.source && { target: ends.source }) }
 }
 
+const endpoint = '(' + identifierToken + ')\\.(' + identifierToken + ')'
+const relation = new RegExp('^' + endpoint + '\\s*([<>]|[01*+]--[01*+])\\s*' + endpoint + '(?:\\s+(.+))?$')
+
 export function parseRelation(text: string) {
-  const match = /^(\w+)\.(\w+)\s*([<>])\s*(\w+)\.(\w+)(?:\s+(.+))?$/.exec(text.trim())
+  const match = relation.exec(text.trim())
   if (!match) return
   const [, a, b, operator, c, d, suffix] = match
   const reversed = operator === '<'
-  const ends = parseEnds(suffix)
-  const [sT, sC, tT, tC] = reversed ? [c, d, a, b] : [a, b, c, d]
-  return { sT, sC, tT, tC, reversed, suffix, ends: reversed && ends ? swap(ends) : ends }
+  const compact = operator.length === 4
+  const ends = compact ? (suffix ? null : parseOperator(operator)) : parseEnds(suffix)
+  const [sT, sC, tT, tC] = (reversed ? [c, d, a, b] : [a, b, c, d]).map(readIdentifier)
+  return { sT, sC, tT, tC, reversed, compact, ends: reversed && ends ? swap(ends) : ends }
 }
 
-export function formatRelation(table: string, column: string, fk: ForeignKey) {
-  const source = table + '.' + column
-  const target = fk.table + '.' + fk.column
+export function formatRelation(table: Table, column: Column, fk: ForeignKey) {
+  const operator = formatOperator({ ...inferEnds(table, column), ...fk.ends })
+  return [columnRef(table.name, column.name), operator, columnRef(fk.table, fk.column)].join(' ')
+}
+
+// Keep JSON and warning identities lossless, including per-end Auto settings.
+export function storedRelation(table: string, column: string, fk: ForeignKey) {
+  const source = columnRef(table, column)
+  const target = columnRef(fk.table, fk.column)
   return fk.reversed
     ? target + ' < ' + source + relationSuffix(fk.ends && swap(fk.ends))
     : source + ' > ' + target + relationSuffix(fk.ends)
@@ -41,14 +53,18 @@ export function checkRelation(src: Table, col: Column, target: Table, parent: Co
   const inferred = inferEnds(src, col)
   const ends = { ...inferred, ...fk.ends }
   const warnings: RelationWarning[] = []
-  const identity = [formatRelation(src.name, col.name, { ...fk, reversed: false }),
+  const identity = [storedRelation(src.name, col.name, { ...fk, reversed: false }),
     constraints(src, col), constraints(target, parent)].join(' | ')
   const add = (rule: string, message: string, fix?: string) =>
     warnings.push({ key: rule + ' | ' + identity, message, fix })
   function resetEnd(side: keyof Ends) {
     const next = { ...fk.ends }
     delete next[side]
-    return formatRelation(src.name, col.name, { ...fk, ends: next })
+    return formatRelation(src, col, { ...fk, ends: next })
+  }
+  if (!isForeignKeyTarget(target, parent)) {
+    add('non-unique-target', columnRef(target.name, parent.name) +
+      ' is not unique. SQL export will comment out this link. Use a single-column primary key or UNIQUE to enforce it.')
   }
   if (ends.target.endsWith('N')) {
     add('many-target', ends.source.endsWith('N')
@@ -71,9 +87,9 @@ export function checkRelation(src: Table, col: Column, target: Table, parent: Co
   // A shared primary key is legitimate. Only flag a strong naming mismatch.
   const owner = src.name.toLowerCase().replace(/s$/, '')
   if (col.name.toLowerCase() === 'id' && parent.name.toLowerCase() === owner + '_id') {
-    add('direction', 'The referenced column looks like a reference back to this table. Check the arrow.',
-      !parent.foreignKey && (col.unique || col.primaryKey) && !fk.ends
-        ? formatRelation(src.name, col.name, fk).replace(/[<>]/, fk.reversed ? '>' : '<') : undefined)
+    add('direction', 'The referenced column looks like a reference back to this table. Check the order of the columns.',
+      !parent.foreignKey && isForeignKeyTarget(src, col) && !fk.ends
+        ? formatRelation(target, parent, { table: src.name, column: col.name }) : undefined)
   }
   return warnings
 }

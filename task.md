@@ -1,4 +1,4 @@
-# DB Viewer — Task Checklist
+# TraVis DB — Task Checklist
 
 - [x] scaffold Vite project + install deps
 - [x] types/schema.ts

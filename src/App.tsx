@@ -1,3 +1,4 @@
+import { useRefreshTableHandles } from './diagram/useRefreshTableHandles'
 import { frameDSLTarget } from './diagram/dslNavigation'
 import type { DSLTarget } from './utils/schemaDSL'
 import { currentIgnores } from './utils/relationChecks'
@@ -15,7 +16,6 @@ import {
   useNodesInitialized,
   useNodes,
   useReactFlow,
-  useUpdateNodeInternals,
   type Node,
   type Edge,
   type OnSelectionChangeParams,
@@ -91,7 +91,7 @@ function NodesInitializedFitView({ rfRef }: {
 }) {
   const initialized = useNodesInitialized()
   const rf = useReactFlow()
-  const updateNodeInternals = useUpdateNodeInternals()
+  const updateNodeInternals = useRefreshTableHandles()
   const didFit = useRef(false)
   useEffect(() => {
     if (!initialized) return
@@ -215,9 +215,19 @@ export default function App() {
   )
   useEffect(() => {
     document.documentElement.dataset.theme = theme
-    localStorage.setItem('travis_theme', theme)
   }, [theme])
-  const toggleTheme = useCallback(() => setTheme(t => (t === 'dark' ? 'light' : 'dark')), [])
+  const toggleTheme = useCallback(() => {
+    const next = theme === 'dark' ? 'light' : 'dark'
+    setTheme(next)
+    localStorage.setItem('travis_theme', next)
+  }, [theme])
+  useEffect(() => {
+    const sync = (event: StorageEvent) => {
+      if (event.key === 'travis_theme') setTheme(event.newValue === 'light' ? 'light' : 'dark')
+    }
+    window.addEventListener('storage', sync)
+    return () => window.removeEventListener('storage', sync)
+  }, [])
   const changeProject = useCallback((source?: OpenResult) => {
     clearCurrentSession()
     setProject(current => ({ key: current.key + 1, source }))
@@ -246,6 +256,7 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
   const schemaRef = useRef(schema)
   schemaRef.current = schema
   const [fileHandle, setFileHandle] = useState<FileSystemFileHandle | null>(null)
+  const fileModified = useRef<number>()
   const [exporting, setExporting] = useState(false)
   const currentSave = useRef(session?.namedSave)
   const savedSnapshot = useRef<string>()
@@ -309,6 +320,15 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
   const typesBtnRef = useRef<HTMLDivElement>(null)
   const [notation, setNotation] = useState<Notation>(() =>
     NOTATIONS.find(n => n.value === localStorage.getItem('travis_notation'))?.value ?? 'simple')
+  useEffect(() => {
+    const sync = (event: StorageEvent) => {
+      if (event.key === 'travis_notation') {
+        setNotation(NOTATIONS.find(n => n.value === event.newValue)?.value ?? 'simple')
+      }
+    }
+    window.addEventListener('storage', sync)
+    return () => window.removeEventListener('storage', sync)
+  }, [])
   const [notationOpen, setNotationOpen] = useState(false)
   const notationRef = useRef<HTMLDivElement>(null)
   useCloseOnOutsideClick(notationOpen, notationRef, useCallback(() => setNotationOpen(false), []))
@@ -323,15 +343,16 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
   const [activeLayoutId, setActiveLayoutId] = useState<string | null>(session?.activeLayoutId ?? null)
   // mirror of activeLayoutId for use inside save callbacks without dep churn
   const activeLayoutIdRef = useRef(activeLayoutId)
-  useEffect(() => { activeLayoutIdRef.current = activeLayoutId }, [activeLayoutId])
+  const [autosaveFailed, setAutosaveFailed] = useState(false)
   const persistSession = useCallback((schema: Schema) => {
     if (hasExited.current) return
-    saveCurrentSession({
+    const saved = saveCurrentSession({
       schema,
       positions: masterPositionsRef.current,
       activeLayoutId: activeLayoutIdRef.current,
       namedSave: currentSave.current,
     })
+    setAutosaveFailed(!saved)
   }, [])
   // per-view key used to scope the tag filter and hidden-table set below
   const viewKey = activeLayoutId ?? '__all__'
@@ -364,6 +385,12 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
     if (!s.layouts?.length) return s
     return { ...s, layouts: s.layouts.map(l => ({ ...l, positions: positions[l.id] ?? l.positions })) }
   }, [])
+  useEffect(() => {
+    // Switching views alone need not trigger the node drag autosave.
+    if (activeLayoutIdRef.current === activeLayoutId) return
+    activeLayoutIdRef.current = activeLayoutId
+    if (schema) persistSession(serializeSchema(schema))
+  }, [activeLayoutId, schema, persistSession, serializeSchema])
   const [bulkExpand, setBulkExpand] = useState(true)
   const [bulkKey, setBulkKey] = useState(0)
   // view mode for the non-layout view (All tables + tag groups)
@@ -1072,7 +1099,7 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
     [splitView, schema, layoutPositions, serializeSchema],
   )
 
-  // Export the whole schema to a draw.io file — one page per TraVis layout
+  // Export the whole schema to a draw.io file — one page per TraVis DB layout
   // plus an "All tables" page, switchable as tabs in draw.io (like sheets in
   // a spreadsheet), each keeping that view's own table set and positions.
   const getDrawioContent = (schemaOut: Schema, positions: DrawioPage['positions']) => {
@@ -1209,8 +1236,15 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
         return
       }
       try {
+        if (fileModified.current !== undefined && (await fileHandle.getFile()).lastModified !== fileModified.current) {
+          await dialog.alert(lang === 'ru' ? 'Файл изменился' : 'File changed',
+            lang === 'ru' ? 'Файл изменён в другом окне или приложении. Используй «Сохранить как», чтобы создать копию.' :
+              'The file changed in another window or app. Use Save as to keep your edits in a separate file.')
+          return
+        }
         const content = isSql ? exportSQL(schemaOut) : JSON.stringify(schemaToStructured(schemaOut, masterPositionsRef.current), null, 2)
         await writeToHandle(fileHandle, content)
+        fileModified.current = (await fileHandle.getFile()).lastModified
       } catch (e) {
         console.warn('File write failed, falling back to download', e)
         downloadJSON(schemaOut, masterPositionsRef.current)
@@ -1231,8 +1265,29 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
       name = promptedName.trim() || (lang === 'ru' ? 'Без названия' : 'Untitled')
     }
 
-    const entry = saveDB(name!, schemaOut, masterPositionsRef.current, saved?.id)
-    currentSave.current = { id: entry.id, name: entry.name }
+    const saveLocal = async (label: string, previous?: typeof saved) => {
+      try {
+        return await saveDB(label, schemaOut, masterPositionsRef.current, previous)
+      } catch {
+        await dialog.alert(lang === 'ru' ? 'Ошибка сохранения' : 'Browser storage unavailable',
+          lang === 'ru' ? 'Не удалось сохранить проект в браузере. Экспортируй JSON, чтобы сохранить правки.' :
+            'Could not save this project in the browser. Export JSON to keep your changes.')
+        return undefined
+      }
+    }
+    let entry = await saveLocal(name!, saved)
+    if (entry === undefined) return
+    if (!entry) {
+      const copyName = await dialog.prompt(
+        lang === 'ru' ? 'Проект изменился' : 'Project changed',
+        lang === 'ru' ? 'В другом окне проект изменили или удалили. Укажи имя для отдельной копии в браузере.' :
+          'Another window changed or deleted this project. Enter a name to save a separate copy in this browser.',
+        name + (lang === 'ru' ? ' (копия)' : ' (copy)'))
+      if (!copyName?.trim()) return
+      entry = await saveLocal(copyName.trim())
+      if (!entry) return
+    }
+    currentSave.current = entry
     savedSnapshot.current = projectSnapshot(schemaOut, masterPositionsRef.current)
     persistSession(schemaOut)
 
@@ -1287,9 +1342,10 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
         await writeToHandle(handle, content)
         if (saveAs) {
           const name = handle.name.replace(/\.json$/i, '')
-          const entry = saveDB(name, schemaOut, positions)
+          const entry = await saveDB(name, schemaOut, positions)
           setFileHandle(handle)
-          currentSave.current = { id: entry.id, name: entry.name }
+          fileModified.current = (await handle.getFile()).lastModified
+          currentSave.current = entry ?? undefined
           savedSnapshot.current = projectSnapshot(schemaOut, positions)
           persistSession(schemaOut)
         }
@@ -1472,7 +1528,9 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
 
   const handleOpen = useCallback((result: OpenResult) => {
     setFileHandle(result.fileHandle ?? null)
-    currentSave.current = result.saveId && result.saveName ? { id: result.saveId, name: result.saveName } : undefined
+    fileModified.current = result.fileModified
+    currentSave.current = result.saveId && result.saveName ?
+      { id: result.saveId, name: result.saveName, savedAt: result.savedAt } : undefined
     // a JSON export's "All tables" entry is the master view's own positions,
     // not a real named layout — pull it back out before it's treated as one
     const allTablesLayout = result.schema.layouts?.find(l => l.name === 'All tables')
@@ -1500,7 +1558,7 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
       <div className={appStyles.topbar}>
         <div className={appStyles.topbarBrand}>
           <Logo size={20} />
-          <span className={appStyles.topbarLogo}>TraVis</span>
+          <span className={appStyles.topbarLogo}>{t.appName}</span>
           <FileMenu
             lang={lang}
             busy={exporting || schemaFile.isOpening}
@@ -1821,6 +1879,7 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
               <>
                 <div className={appStyles.splitEditorPane} style={{ width: editorWidth }}>
                   <SchemaEditor
+                    theme={theme}
                     schema={dslSchema ?? schema}
                     masterPositions={masterPositionsRef.current}
                     deletionVersion={deletionVersion}
@@ -1962,6 +2021,10 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
               )}
 
               <div className={appStyles.toastStack}>
+                {autosaveFailed && <div role="alert" className={appStyles.toast}>
+                  {lang === 'ru' ? 'Автосохранение недоступно. Экспортируй проект в JSON перед закрытием.' :
+                    'Autosave unavailable. Export JSON before closing this tab.'}
+                </div>}
                 {pendingDeletions.slice().reverse().filter(deletion => !deletion.expired).map(deletion => (
                   <div key={deletion.id} className={appStyles.toast}>
                     <span role="status">{deletion.layoutId
@@ -2019,7 +2082,7 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
                     >
                       <NodesInitializedFitView rfRef={rfInstanceRef} />
                       <NodeMeasureSync onMeasured={handleMeasured} />
-                      <Background color={theme === 'dark' ? '#1a1d27' : '#93999f'} gap={20} />
+                      <Background color={theme === 'dark' ? '#1a1d27' : '#cbd2dc'} gap={20} />
                       <Controls
                         showInteractive={false}
                         className={appStyles.reactFlowControls}

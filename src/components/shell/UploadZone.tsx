@@ -1,8 +1,8 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { schemaFileExtensions } from '../../utils/parsers'
 import { getHandleFromDrop } from '../../utils/fileAccess'
 import { demoSchemas, openDemoSchema } from '../../utils/demoSchemas'
-import { getSaves, deleteDB, type SavedDB } from '../../utils/storage'
+import { getSaves, deleteDB, getDrafts, restoreDraft, SAVES_KEY, type SavedDB } from '../../utils/storage'
 import { T, type Lang } from '../../i18n'
 import { useSchemaFile, type OpenResult } from './useSchemaFile'
 import { Logo } from '../ui/Logo'
@@ -28,11 +28,27 @@ export function UploadZone({ lang, theme, onThemeToggle, onOpen }: Props) {
   const { fileInput, error, isOpening, openSchema, pickSchemaFile } = useSchemaFile(lang, onOpen)
   const [dragging, setDragging] = useState(false)
   const [saves, setSaves] = useState<SavedDB[]>(getSaves)
+  const [drafts, setDrafts] = useState<Awaited<ReturnType<typeof getDrafts>>>([])
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
 
-  const handleDeleteSave = (id: string) => {
+  useEffect(() => {
+    const refresh = () => { void getDrafts().then(setDrafts) }
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === SAVES_KEY) setSaves(getSaves())
+      if (!event.newValue) refresh()
+    }
+    refresh()
+    window.addEventListener('focus', refresh)
+    window.addEventListener('storage', onStorage)
+    return () => {
+      window.removeEventListener('focus', refresh)
+      window.removeEventListener('storage', onStorage)
+    }
+  }, [])
+
+  const handleDeleteSave = async (id: string) => {
     if (confirmDeleteId === id) {
-      deleteDB(id)
+      await deleteDB(id)
       setSaves(current => current.filter(save => save.id !== id))
       setConfirmDeleteId(null)
     } else {
@@ -55,7 +71,8 @@ export function UploadZone({ lang, theme, onThemeToggle, onOpen }: Props) {
       <header className={styles.nav}>
         <div className={styles.navBrand}>
           <Logo size={22} />
-          <span>TraVis</span>
+          <span>{t.appName}</span>
+          <span className={styles.tagline} lang="en">Trace and Visualise</span>
         </div>
         <div className={styles.navActions}>
           <ThemeSwitch theme={theme} onToggle={onThemeToggle} />
@@ -154,6 +171,27 @@ export function UploadZone({ lang, theme, onThemeToggle, onOpen }: Props) {
           </ul>
         </section>
 
+        {drafts.length > 0 && (
+          <section className={styles.recents} aria-labelledby="recover-drafts">
+            <h2 id="recover-drafts" className={styles.recentHeading}>
+              {lang === 'ru' ? 'Восстановить черновик' : 'Recover a draft'}
+            </h2>
+            <ul className={styles.savesList}>
+              {drafts.map(draft => (
+                <li key={draft.key} className={styles.saveRow}>
+                  <button type="button" className={styles.openSave} onClick={() => restoreDraft(draft.key)}>
+                    <span className={styles.saveIcon} aria-hidden="true">↺</span>
+                    <span className={styles.saveDetails}>
+                      <span className={styles.saveName}>{draft.name ?? (lang === 'ru' ? 'Без названия' : 'Untitled')}</span>
+                      {draft.updatedAt && <time dateTime={draft.updatedAt}>{fmtDate(draft.updatedAt, lang)}</time>}
+                    </span>
+                    <span className={styles.openLabel}>{t.open} <span aria-hidden="true">→</span></span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         {saves.length > 0 && (
           <section className={styles.recents} aria-labelledby="recent-projects">
             <h2 id="recent-projects" className={styles.recentHeading}>{t.savedSchemas}</h2>
@@ -165,7 +203,7 @@ export function UploadZone({ lang, theme, onThemeToggle, onOpen }: Props) {
                     <button
                       type="button"
                       className={styles.openSave}
-                      onClick={() => onOpen({ schema: save.schema, positions: save.positions, saveId: save.id, saveName: save.name })}
+                      onClick={() => onOpen({ schema: save.schema, positions: save.positions, saveId: save.id, saveName: save.name, savedAt: save.savedAt })}
                       disabled={isOpening}
                     >
                       <span className={styles.saveIcon} aria-hidden="true">▤</span>
@@ -190,6 +228,11 @@ export function UploadZone({ lang, theme, onThemeToggle, onOpen }: Props) {
             </ul>
           </section>
         )}
+        <footer className={styles.footer}>
+          <a href="./licenses.html" target="_blank" rel="noopener noreferrer">
+            {t.licenses} <span aria-hidden="true">↗</span>
+          </a>
+        </footer>
       </main>
     </div>
   )

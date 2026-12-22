@@ -1,5 +1,12 @@
 @tailwind base;
 
+@font-face {
+  font-family: 'Inter';
+  src: url('/fonts/InterVariable.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -23,12 +30,12 @@
 }
 
 :root[data-theme='light'] {
-  --bg-page: #cccdce;
-  --bg-page-rgb: 168, 169, 170;
-  --bg-panel: #cccdce;
-  --bg-card: #e0e3e6;
-  --bg-card-rgb: 224, 227, 230;
-  --bg-input: #d9dde1;
+  --bg-page: #ffffff;
+  --bg-page-rgb: 255, 255, 255;
+  --bg-panel: #f1f4f8;
+  --bg-card: #f8fafc;
+  --bg-card-rgb: 248, 250, 252;
+  --bg-input: #ffffff;
   --overlay-rgb: 35, 48, 65;
   --text-bright: #222f3e;
   --text-secondary: #303e50;

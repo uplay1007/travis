@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Lang } from '../../i18n'
 import type { Cardinality, Column, Ends, ForeignKey, Table } from '../../types/schema'
-import { formatRelation } from '../../utils/relationChecks'
-import { inferEnds } from '../../utils/cardinality'
+import { columnRef } from '../../utils/identifiers'
+import { formatOperator, inferEnds, parseOperator } from '../../utils/cardinality'
 import styles from './RelationshipEditor.module.css'
 
 const choices: Record<Cardinality, Record<Lang, string>> = {
@@ -33,8 +33,11 @@ export function RelationshipEditor({ lang, table, column, pendingKey, onBack, on
   }, [])
   const ru = lang === 'ru'
   const inferred = inferEnds(table, column)
-  const source = table.name + '.' + column.name
-  const target = fk.table + '.' + fk.column
+  const source = columnRef(table.name, column.name)
+  const target = columnRef(fk.table, fk.column)
+  const [draft, setDraft] = useState<string>()
+  const operator = draft ?? formatOperator({ ...inferred, ...ends })
+  const invalid = !parseOperator(operator)
   function picker(side: keyof Ends, label: string) {
     return <label>
       <code>{label}</code>
@@ -43,6 +46,7 @@ export function RelationshipEditor({ lang, table, column, pendingKey, onBack, on
           const next = { ...ends }
           if (event.target.value) next[side] = event.target.value as Cardinality
           else delete next[side]
+          setDraft(undefined)
           setEnds(next)
         }}>
           <option value="">{ru ? 'Авто' : 'Auto'} ({inferred[side]})</option>
@@ -54,19 +58,33 @@ export function RelationshipEditor({ lang, table, column, pendingKey, onBack, on
   }
   return <dialog ref={dialog} className={styles.dialog} onCancel={onClose} aria-labelledby="relationship-title"
     onClick={event => { if (event.target === dialog.current) onClose() }}>
-    <form onSubmit={event => { event.preventDefault(); onSave(ends.source || ends.target ? ends : undefined) }}>
+    <form onSubmit={event => { event.preventDefault(); if (!invalid) onSave(ends.source || ends.target ? ends : undefined) }}>
       <h2 id="relationship-title">{ru ? 'Редактировать связь' : 'Edit relationship'}</h2>
       <div className={styles.pickers}>
-        {fk.reversed ? picker('target', target) : picker('source', source)}
-        {fk.reversed ? picker('source', source) : picker('target', target)}
+        {picker('source', source)}
+        {picker('target', target)}
       </div>
-      <pre>{formatRelation(table.name, column.name, { ...fk, ends })}</pre>
+      <div className={styles.expression}>
+        <code>{source}</code>
+        <input aria-label={ru ? 'Оператор связи' : 'Relationship operator'} value={operator}
+          aria-invalid={invalid} spellCheck={false} autoComplete="off"
+          onFocus={event => event.currentTarget.select()}
+          onChange={event => {
+            const value = event.target.value.trim()
+            setDraft(value)
+            const parsed = parseOperator(value)
+            if (parsed) setEnds(parsed)
+          }} />
+        <code>{target}</code>
+      </div>
+      {invalid && <p role="alert">{ru ? 'Укажи 0, 1, * или + с каждой стороны двух дефисов. Например, *--1.' :
+        'Use 0, 1, * or + on each side of two hyphens, for example *--1.'}</p>}
       <p>{ru ? 'Ручные значения меняют диаграмму. Ограничения SQL сохраняются.' :
         'Manual values change the diagram only. SQL constraints stay unchanged.'}</p>
       <footer>
         {onBack && <button className={styles.back} type="button" onClick={onBack}>{ru ? 'Назад' : 'Back'}</button>}
         <button type="button" onClick={onClose}>{ru ? 'Отмена' : 'Cancel'}</button>
-        <button type="submit">{pendingKey ? (ru ? 'Подтвердить' : 'Confirm') : (ru ? 'Сохранить' : 'Save')}</button>
+        <button type="submit" disabled={invalid}>{pendingKey ? (ru ? 'Подтвердить' : 'Confirm') : (ru ? 'Сохранить' : 'Save')}</button>
       </footer>
     </form>
   </dialog>

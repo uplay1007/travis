@@ -1,5 +1,6 @@
+import { useRefreshTableHandles } from '../../diagram/useRefreshTableHandles'
 import { useState, useRef, memo, useContext, useEffect, useId } from 'react'
-import { Handle, Position, useNodeId, useUpdateNodeInternals, type NodeProps } from '@xyflow/react'
+import { Handle, Position, useNodeId, type NodeProps } from '@xyflow/react'
 import { tableAccent } from '../../utils/colors'
 import { HighlightCtx } from '../../contexts/highlight'
 import { EdgeHoverCtx } from '../../contexts/edgeHover'
@@ -123,7 +124,7 @@ export const TableNode = memo(({ data }: NodeProps) => {
   const accent = tableAccent(table)
   const lastAppliedKey = useRef(0)
   const nodeId = useNodeId()
-  const updateNodeInternals = useUpdateNodeInternals()
+  const updateNodeInternals = useRefreshTableHandles()
 
   useEffect(() => {
     if (bulkKey > lastAppliedKey.current) {

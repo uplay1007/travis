@@ -1,0 +1,276 @@
+{
+  "Tables": [
+    {
+      "name": "customers",
+      "type": "master",
+      "color": "#3874da",
+      "columns": [
+        {
+          "name": "id",
+          "type": "integer",
+          "pk": true
+        },
+        {
+          "name": "name",
+          "type": "varchar(120)"
+        },
+        {
+          "name": "email",
+          "type": "varchar(255)",
+          "unique": true
+        },
+        {
+          "name": "region",
+          "type": "varchar(32)"
+        },
+        {
+          "name": "joined_at",
+          "type": "timestamp"
+        }
+      ]
+    },
+    {
+      "name": "orders",
+      "comment": "One order belongs to one customer.",
+      "type": "transaction",
+      "color": "#6366f1",
+      "columns": [
+        {
+          "name": "id",
+          "type": "integer",
+          "pk": true
+        },
+        {
+          "name": "customer_id",
+          "type": "integer"
+        },
+        {
+          "name": "Order date",
+          "type": "date"
+        },
+        {
+          "name": "status",
+          "type": "varchar(24)",
+          "comment": "Payment state"
+        },
+        {
+          "name": "total",
+          "type": "numeric(12,2)",
+          "comment": "Includes tax"
+        }
+      ]
+    },
+    {
+      "name": "order_items",
+      "type": "link",
+      "color": "#6366f1",
+      "columns": [
+        {
+          "name": "order_id",
+          "type": "integer",
+          "pk": true
+        },
+        {
+          "name": "product_id",
+          "type": "integer",
+          "pk": true
+        },
+        {
+          "name": "quantity",
+          "type": "integer"
+        },
+        {
+          "name": "unit_price",
+          "type": "numeric(12,2)",
+          "comment": "Price at checkout"
+        }
+      ]
+    },
+    {
+      "name": "products",
+      "type": "master",
+      "color": "#c04a89",
+      "columns": [
+        {
+          "name": "id",
+          "type": "integer",
+          "pk": true
+        },
+        {
+          "name": "sku",
+          "type": "varchar(32)",
+          "unique": true
+        },
+        {
+          "name": "title",
+          "type": "varchar(150)"
+        },
+        {
+          "name": "price",
+          "type": "numeric(12,2)"
+        }
+      ]
+    },
+    {
+      "name": "shipments",
+      "type": "transaction",
+      "color": "#0e9488",
+      "columns": [
+        {
+          "name": "id",
+          "type": "integer",
+          "pk": true
+        },
+        {
+          "name": "order_id",
+          "type": "integer"
+        },
+        {
+          "name": "warehouse_id",
+          "type": "integer"
+        },
+        {
+          "name": "tracking_no",
+          "type": "varchar(32)",
+          "unique": true
+        },
+        {
+          "name": "shipped_at",
+          "type": "timestamp",
+          "nullable": true
+        }
+      ]
+    },
+    {
+      "name": "warehouses",
+      "type": "reference",
+      "color": "#0e9488",
+      "columns": [
+        {
+          "name": "id",
+          "type": "integer",
+          "pk": true
+        },
+        {
+          "name": "code",
+          "type": "varchar(24)",
+          "unique": true
+        },
+        {
+          "name": "city",
+          "type": "varchar(100)"
+        },
+        {
+          "name": "capacity",
+          "type": "integer"
+        }
+      ]
+    }
+  ],
+  "Relations": [
+    "orders.customer_id > customers.id",
+    "order_items.order_id > orders.id",
+    "order_items.product_id > products.id",
+    "shipments.order_id > orders.id",
+    "shipments.warehouse_id > warehouses.id"
+  ],
+  "Layouts": [
+    {
+      "name": "All tables",
+      "parameters": {
+        "view": "full"
+      },
+      "positions": {
+        "customers": {
+          "x": 0,
+          "y": 0
+        },
+        "orders": {
+          "x": 400,
+          "y": 0
+        },
+        "shipments": {
+          "x": 800,
+          "y": 0
+        },
+        "products": {
+          "x": 0,
+          "y": 350
+        },
+        "order_items": {
+          "x": 400,
+          "y": 350
+        },
+        "warehouses": {
+          "x": 800,
+          "y": 350
+        }
+      }
+    },
+    {
+      "name": "Checkout",
+      "comment": "Who placed each order?",
+      "parameters": {
+        "view": "extended"
+      },
+      "positions": {
+        "customers": {
+          "x": 0,
+          "y": 0
+        },
+        "orders": {
+          "x": 405,
+          "y": 0
+        }
+      }
+    },
+    {
+      "name": "Shipping",
+      "comment": "From order to warehouse",
+      "parameters": {
+        "view": "compact",
+        "locked": true
+      },
+      "positions": {
+        "orders": {
+          "x": 0,
+          "y": 0
+        },
+        "shipments": {
+          "x": 390,
+          "y": 0
+        },
+        "warehouses": {
+          "x": 780,
+          "y": 0
+        }
+      }
+    }
+  ],
+  "Groups": [
+    {
+      "tag": "sales",
+      "color": "#f97316",
+      "tables": [
+        "customers",
+        "orders",
+        "order_items"
+      ]
+    },
+    {
+      "tag": "catalog",
+      "color": "#8b5cf6",
+      "tables": [
+        "products"
+      ]
+    },
+    {
+      "tag": "fulfillment",
+      "color": "#84cc16",
+      "tables": [
+        "shipments",
+        "warehouses"
+      ]
+    }
+  ]
+}
