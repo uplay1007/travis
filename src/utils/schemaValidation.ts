@@ -1,14 +1,20 @@
 import type { Schema } from '../types/schema'
 import { TABLE_TYPES } from './tableTypes'
 
-export const LIMITS = { bytes: 20 * 1024 * 1024, tables: 1000, columns: 30000, relations: 10000 }
+// Performance guidance only. Schema validity does not depend on these counts.
+export const WARNING_THRESHOLDS = { tables: 1000, columns: 30000, relations: 10000 }
 
-export function checkFileSize(bytes: number) {
-  if (bytes > LIMITS.bytes) throw new Error('File exceeds the 20 MiB import limit.')
-}
-
-export function checkCount(kind: 'tables' | 'columns' | 'relations', count: number) {
-  if (count > LIMITS[kind]) throw new Error(`Too many ${kind} (maximum ${LIMITS[kind]}).`)
+export function largeSchemaStats(tables: Schema['tables']) {
+  let columns = 0
+  let relations = 0
+  for (const table of tables) {
+    columns += table.columns.length
+    for (const col of table.columns) if (col.foreignKey) relations++
+  }
+  if (tables.length > WARNING_THRESHOLDS.tables || columns > WARNING_THRESHOLDS.columns ||
+      relations > WARNING_THRESHOLDS.relations) {
+    return { tables: tables.length, columns, relations }
+  }
 }
 
 export function check(condition: unknown, message: string): asserts condition {
@@ -47,10 +53,7 @@ export function checkPositions(positions: unknown, names: Set<string>) {
 // references so forward references and cycles work regardless of table order.
 export function validateSchema(schema: Schema) {
   check(isRecord(schema) && Array.isArray(schema.tables), 'Expected a list of tables')
-  checkCount('tables', schema.tables.length)
   const columns = new Map<string, Set<string>>()
-  let count = 0
-  let relations = 0
   for (const table of schema.tables) {
     check(table && isName(table.name) && Array.isArray(table.columns), 'Invalid table or missing columns')
     check(!columns.has(table.name), `Duplicate table: ${table.name}`)
@@ -60,8 +63,6 @@ export function validateSchema(schema: Schema) {
     checkComment(table.comment)
     check(table.type === undefined || TABLE_TYPES.some(t => t.value === table.type), 'Invalid table role')
     check(table.tags === undefined || (Array.isArray(table.tags) && table.tags.every(isName)), 'Invalid table tags')
-    count += table.columns.length
-    checkCount('columns', count)
     for (const col of table.columns) {
       check(col && isName(col.name) && isName(col.type), `Invalid column in ${table.name}`)
       check(!names.has(col.name), `Duplicate column: ${table.name}.${col.name}`)
@@ -69,7 +70,6 @@ export function validateSchema(schema: Schema) {
       checkFlags(col.primaryKey, col.unique, col.nullable)
       checkComment(col.comment)
       if (col.foreignKey !== undefined) {
-        checkCount('relations', ++relations)
         const fk = col.foreignKey
         check(fk && isName(fk.table) && isName(fk.column), 'Invalid foreign key')
         checkFlags(fk.reversed)

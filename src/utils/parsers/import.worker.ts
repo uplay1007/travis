@@ -1,10 +1,8 @@
 import { detectParser, parseSchema } from './index'
-import { checkFileSize } from '../schemaValidation'
 
 // Read inside the worker so cancelling also stops loading a large file.
 self.onmessage = async ({ data: file }: MessageEvent<File>) => {
   try {
-    checkFileSize(file.size)
     const text = await file.text()
     const type = detectParser(file.name, text)
     const schema = parseSchema(text, type)

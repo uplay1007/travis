@@ -1,3 +1,5 @@
+import { useDialog } from '../../contexts/DialogContext'
+import { largeSchemaStats } from '../../utils/schemaValidation'
 import { importSchema } from '../../utils/importSchema'
 import { useEffect, useRef, useState } from 'react'
 import { schemaFileExtensions } from '../../utils/parsers'
@@ -17,6 +19,7 @@ export interface OpenResult {
 
 export function useSchemaFile(lang: Lang, onOpen: (result: OpenResult) => void | Promise<void>) {
   const t = T[lang]
+  const dialog = useDialog()
   const fileInput = useRef<HTMLInputElement>(null)
   const [error, setError] = useState('')
   const [isOpening, setIsOpening] = useState(false)
@@ -39,6 +42,14 @@ export function useSchemaFile(lang: Lang, onOpen: (result: OpenResult) => void |
       if (request.signal.aborted) return
       setIsOpening(false)
       if (!schema.tables.length && type !== 'json') throw new Error(t.noTablesFound)
+      const stats = largeSchemaStats(schema.tables)
+      if (stats) {
+        const { tables, columns, relations } = stats
+        const proceed = await dialog.confirm(lang === 'ru' ? 'Большая схема' : 'Large schema', lang === 'ru'
+          ? `Таблиц: ${tables}, колонок: ${columns}, связей: ${relations}.\n\nОтрисовка и автоматическая расстановка могут занять больше времени. Открыть схему?`
+          : `Tables: ${tables}, columns: ${columns}, relationships: ${relations}.\n\nRendering and automatic layout may take longer. Open this schema?`)
+        if (!proceed || request.signal.aborted) return
+      }
       await onOpen({ schema, fileHandle: handle ?? undefined, fileModified: file.lastModified })
     } catch (error) {
       if (!request.signal.aborted) setError(error instanceof Error ? error.message : t.fileReadError)

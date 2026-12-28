@@ -107,3 +107,37 @@ test('bad and cancelled imports keep the current project and the next valid file
   if (await confirm.isVisible()) await confirm.click()
   await page.waitForFunction(() => document.querySelectorAll('.react-flow__node').length === 6)
 })
+
+test('file size alone does not block import or trigger a performance warning', async t => {
+  const page = await browser.newPage({ locale: 'en-US' })
+  t.after(() => page.close())
+  await page.goto(url)
+  await page.locator('input[type=file]').evaluate(input => {
+    const data = new DataTransfer()
+    data.items.add(new File([' '.repeat(21 * 1024 * 1024), '{"Tables":[{"name":"small","columns":[]}]}'], 'large.json'))
+    input.files = data.files
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  await page.locator('.react-flow__node[data-id="small"]').waitFor()
+  assert.equal(await page.getByText('Large schema', { exact: true }).count(), 0)
+})
+
+test('large-schema warning lets the user cancel or open the same file', async t => {
+  const page = await browser.newPage({ locale: 'en-US' })
+  t.after(() => page.close())
+  await page.goto(url)
+  const Tables = Array.from({ length: 1001 }, (_, i) => ({ name: 'item' + i, columns: [] }))
+  const positions = Object.fromEntries(Tables.map(({ name }, i) => [name, { x: i % 40 * 350, y: Math.floor(i / 40) * 200 }]))
+  const Layouts = [{ name: 'All tables', positions }]
+  const upload = () => page.locator('input[type=file]').setInputFiles({
+    name: 'many.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ Tables, Layouts })),
+  })
+  await upload()
+  await page.getByText('Large schema', { exact: true }).waitFor()
+  await page.getByText(/Tables: 1001/).waitFor()
+  await page.getByText('Cancel', { exact: true }).click()
+  await page.getByText('Open a schema', { exact: true }).waitFor()
+  await upload()
+  await page.getByText('Confirm', { exact: true }).click()
+  await page.getByText('1001 tables', { exact: true }).first().waitFor()
+})

@@ -1,3 +1,4 @@
+import { largeSchemaStats } from './utils/schemaValidation'
 import { ImportProgress } from './components/shell/ImportProgress'
 import { useRefreshTableHandles } from './diagram/useRefreshTableHandles'
 import { frameDSLTarget } from './diagram/dslNavigation'
@@ -369,6 +370,18 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
     toastTimer.current = setTimeout(() => setToast(null), 3500)
   }, [])
   useEffect(() => () => clearTimeout(toastTimer.current), [])
+  // Opening a large file already prompted the user. Warn on later edits only
+  // when the schema crosses the threshold, not on every keystroke.
+  const largeSchema = useRef<boolean>()
+  useEffect(() => {
+    if (!schema) return
+    const large = !!largeSchemaStats(schema.tables)
+    if (large && largeSchema.current === false) {
+      showToast(lang === 'ru' ? 'Большая схема. Отрисовка и расстановка могут замедлиться.'
+        : 'Large schema. Rendering and automatic layout may be slower.')
+    }
+    largeSchema.current = large
+  }, [schema?.tables, lang, showToast])
   const [pendingDeletions, setPendingDeletions] = useState<PendingDeletion[]>([])
   const pendingDeletionsRef = useRef(pendingDeletions)
   const updatePendingDeletions = useCallback((next: PendingDeletion[]) => {

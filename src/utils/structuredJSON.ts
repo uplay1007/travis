@@ -1,4 +1,4 @@
-import { check, checkColor, checkComment, checkCount, checkFlags, isName, isRecord, validateSchema } from './schemaValidation'
+import { check, checkColor, checkComment, checkFlags, isName, isRecord, validateSchema } from './schemaValidation'
 import { storedRelation, parseRelation, currentIgnores } from './relationChecks'
 import type { Schema, Table, Column, Layout, TableType, ViewMode } from '../types/schema'
 import { tagColor } from './colors'
@@ -115,20 +115,15 @@ export function schemaToStructured(schema: Schema, masterPositions: Record<strin
 export function structuredToSchema(raw: StructuredSchema): Schema {
   if (!Array.isArray(raw.Tables)) throw new Error('Expected a "Tables" array')
 
-  checkCount('tables', raw.Tables.length)
   for (const list of [raw.Relations, raw.Groups, raw.Layouts, raw.IgnoredWarnings]) {
     check(list === undefined || Array.isArray(list), 'Expected JSON lists for relations, groups, layouts and warnings')
   }
-  checkCount('relations', raw.Relations?.length ?? 0)
-  let columnCount = 0
   const tables: Table[] = raw.Tables.map(t => {
     check(t && typeof t === 'object', 'Invalid table')
     checkComment(t.comment)
     checkColor(t.color)
     if (typeof t.name !== 'string' || !t.name) throw new Error('Table missing name')
     if (!Array.isArray(t.columns)) throw new Error(`Table "${t.name}" missing columns array`)
-    columnCount += t.columns.length
-    checkCount('columns', columnCount)
     const columns: Column[] = t.columns.map(c => {
       check(c && typeof c === 'object', 'Invalid column')
       checkFlags(c.pk, c.unique, c.nullable)

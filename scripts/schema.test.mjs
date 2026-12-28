@@ -18,7 +18,7 @@ const { tableAccent } = await vite.ssrLoadModule('/src/utils/colors.ts')
 const { demoSchemas, openDemoSchema } = await vite.ssrLoadModule('/src/utils/demoSchemas.ts')
 
 const { parseSchema, detectParser } = await vite.ssrLoadModule('/src/utils/parsers/index.ts')
-const { LIMITS, checkFileSize, validateSchema } = await vite.ssrLoadModule('/src/utils/schemaValidation.ts')
+const { WARNING_THRESHOLDS, largeSchemaStats, validateSchema } = await vite.ssrLoadModule('/src/utils/schemaValidation.ts')
 
 const example = `Table orders {
   customer_id integer
@@ -174,22 +174,28 @@ test('each supported file format reaches schema validation', () => {
   assert.throws(() => detectParser('file.pdf'), /Supported formats/)
 })
 
-test('import size and schema limits include the boundary', () => {
-  checkFileSize(LIMITS.bytes)
-  assert.throws(() => checkFileSize(LIMITS.bytes + 1), /20 MiB/)
-  const tables = Array.from({ length: LIMITS.tables }, (_, i) => ({ name: 't' + i, columns: [] }))
-  validateSchema({ tables })
-  assert.throws(() => validateSchema({ tables: [...tables, tables[0]] }), /Too many tables/)
-  const columns = Array.from({ length: LIMITS.columns }, (_, i) => ({ name: 'c' + i, type: 'int' }))
+test('large schemas remain valid and exportable above each performance threshold', () => {
+  const limits = WARNING_THRESHOLDS
+  const tables = Array.from({ length: limits.tables }, (_, i) => ({ name: 't' + i, columns: [] }))
+  assert.equal(largeSchemaStats(tables), undefined)
+  tables.push({ name: 'extra', columns: [] })
+  assert.equal(largeSchemaStats(tables).tables, limits.tables + 1)
+  assert.equal(asJSON(schemaToStructured({ tables })).tables.length, tables.length)
+  assert.match(exportSQL({ tables }), /CREATE TABLE "extra"/)
+  assert.deepEqual(dslToSchema(schemaToDSL({ tables }, {})).diagnostics, [])
+
+  const columns = Array.from({ length: limits.columns }, (_, i) => ({ name: 'c' + i, type: 'int' }))
   const schema = { tables: [{ name: 'items', columns }] }
-  validateSchema(schema)
+  assert.equal(largeSchemaStats(schema.tables), undefined)
   columns.push({ name: 'last', type: 'int' })
-  assert.throws(() => validateSchema(schema), /Too many columns/)
-  columns.length = LIMITS.relations + 1
-  for (const c of columns.slice(1)) c.foreignKey = { table: 'items', column: 'c0' }
   validateSchema(schema)
-  columns[0].foreignKey = { table: 'items', column: 'c1' }
-  assert.throws(() => validateSchema(schema), /Too many relations/)
+  assert.equal(largeSchemaStats(schema.tables).columns, limits.columns + 1)
+  columns.length = limits.relations + 2
+  for (const c of columns.slice(2)) c.foreignKey = { table: 'items', column: 'c0' }
+  assert.equal(largeSchemaStats(schema.tables), undefined)
+  columns[1].foreignKey = { table: 'items', column: 'c0' }
+  validateSchema(schema)
+  assert.equal(largeSchemaStats(schema.tables).relations, limits.relations + 1)
 })
 
 test('structured JSON rejects invalid flags, roles, positions, colours and groups', () => {

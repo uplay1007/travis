@@ -168,7 +168,7 @@ Use **Groups** to filter by tag and **Types** to filter by table role. Switch be
 | Prisma (`.prisma`), TypeORM (`.ts`), Django and SQLAlchemy (`.py`) | Yes | — | Table definitions and relationships from model files. |
 | [draw.io](examples/order-tracking.drawio) | — | Yes | An editable overview plus a separate page for each named layout. |
 
-File imports run in a separate worker. You can cancel a slow import without closing your current diagram. Imports stop after 30 seconds or when a file exceeds 20 MiB. The schema limits are 1,000 tables, 30,000 columns and 10,000 relationships. Include referenced tables and columns when importing a subset.
+File imports run in a separate worker. You can cancel a slow import without closing your current diagram. TraVis DB imposes no file size limit or import timeout. Above 1,000 tables, 30,000 columns or 10,000 relationships, the editor warns that rendering and layout may slow down. You can still open and export the schema. Available browser memory and storage vary by device. Include referenced tables and columns when importing a subset.
 
 **File → Export → SQL** shows the generated PostgreSQL script before you choose a destination. Review it before running it in a database. The exporter checks column type declarations, including quoted names, schema-qualified types and arrays. If a declaration is unsupported, edit the column before exporting.
 
