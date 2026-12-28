@@ -18,6 +18,9 @@
     details, section { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; margin: 10px 0 }
     section { padding: 18px; border-left: 4px solid #818cf8 }
     section h2, section p { margin: 0 0 10px }
+    ul { list-style: none; padding: 0; margin: 0 0 14px }
+    li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; padding: 7px 0; border-bottom: 1px solid var(--line) }
+    li span { color: var(--muted); font-size: 13px }
     summary, pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 14px 18px }
     summary { display: flex; gap: 12px; font-weight: 550; cursor: pointer }
     summary::before { content: '+'; color: var(--link); font-weight: 650 }
@@ -35,14 +38,13 @@
       <summary>TraVis DB · Terms of use</summary>
       <pre>{{terms}}</pre>
     </details>
-    <h2>Third-party software</h2>
     <section>
       <h2>Eclipse source code</h2>
-      <p>The source code for elkjs 0.11.1, Eclipse Layout Kernel, Xtext and Xtend 2.36.0
-        is available under EPL-2.0. The archive also includes EMF GWT 2.12.4 under EPL-1.0,
-        the original licenses and build information.</p>
-      <a href="./{{sourceZip}}" download>Download source code (ZIP, 4.1 MB)</a>
+      <p>{{availability}}</p>
+      <ul>{{sourceLinks}}</ul>
+      <a href="{{distributorSource}}">Distributor copy with build notes (ZIP on GitHub)</a>
     </section>
+    <h2>Third-party licenses and notices</h2>
     {{notices}}
   </main>
 </body>

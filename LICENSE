@@ -2,13 +2,19 @@ TraVis DB software license
 
 Copyright (c) 2026 Ilya Levashov. All rights reserved.
 
+1. Permitted use
+
 You may inspect, download, build and run TraVis DB free of charge for your own
 use, including use at work and internal use by your organization. You may
 make the copies needed for these purposes and for backup.
 
+2. Your data and exports
+
 You keep your rights to your own data and schemas. You may use, share and
 sell the diagrams, SQL and other files you create with TraVis DB, subject to
 any rights others hold in the materials you use.
+
+3. Uses requiring permission
 
 For the original TraVis DB code and assets, any other use requires prior
 written permission from the copyright holder. This includes modifying the
@@ -19,10 +25,19 @@ This license does not restrict rights granted by applicable law or by the
 terms of the repository hosting platform, including rights to view and
 fork a public repository on GitHub under GitHub's terms.
 
+4. Third-party components and source code
+
 Third-party components remain governed by their respective licenses.
-Those licenses take precedence for those components. The distribution
-includes their notices and details of source availability in
-THIRD_PARTY_NOTICES.txt and licenses.html.
+The restrictions in section 3 do not limit your rights under those
+licenses. Any additional terms offered here are offered by the TraVis DB
+author alone and do not bind third-party contributors.
+
+The distributor provides the corresponding source code for the Eclipse
+components under EPL-2.0 and EPL-1.0, as applicable. Open File > Licenses
+in the editor or see THIRD_PARTY_NOTICES.txt in the distribution for
+the source links, license texts and copyright notices.
+
+5. Warranty and liability
 
 To the extent permitted by law, TraVis DB is provided as is, without any
 express or implied warranties, including merchantability, fitness for a

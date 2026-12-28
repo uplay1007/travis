@@ -64,17 +64,6 @@ Read `orders.customer_id *--1 customers.id` from either end. A customer can have
 
 `0` means zero or one (`0..1`), `1` exactly one (`1..1`), `*` zero or more (`0..N`) and `+` one or more (`1..N`). For example, `0--0` means an optional match on both sides.
 
-<details>
-<summary>How Auto, manual values and older files work</summary>
-
-**Auto** follows column constraints independently at each end. A unique foreign key limits the number of matching orders per customer to one. Allowing `null` on that key makes the customer optional. Manual values affect the diagram only. For a many-to-many relationship in SQL, model a junction table with two foreign keys.
-
-Typing a compact operator on a new link sets both ends manually. When editing an existing link, unchanged Auto ends continue to follow the constraints. To reset both ends, select **Auto** twice or enter `orders.customer_id > customers.id`.
-
-The DSL also reads older forms such as `customers.id < orders.customer_id 1:n`. It displays the compact operator with the foreign key first. JSON retains arrow syntax to distinguish Auto from explicit settings.
-
-</details>
-
 ### Warnings and errors
 
 Try changing `*--1` to `0--1` in **Checkout**. The diagram now says a customer can have at most one order, but `orders.customer_id` allows duplicates. Open the warning and choose **Fix** to restore `*--1`.
@@ -191,7 +180,7 @@ The [example project](examples/order-tracking.json) shows how the parts fit toge
 | Field | Contents |
 | --- | --- |
 | `Tables` | Table and column definitions, constraints, comments and header colours. |
-| `Relations` | One string per link. The importer accepts both arrows and compact operators. |
+| `Relations` | One string per relationship. |
 | `Layouts` | The overview followed by named layouts. Each layout's `positions` keys identify its tables. |
 | `Groups` | Tags, colours and the tables carrying each tag. |
 | `IgnoredWarnings` | Optional acknowledgements tied to a specific relationship, rule and constraints. Copying the DSL alone omits these. |
@@ -241,12 +230,10 @@ TraVis DB uses React, TypeScript and Vite. CodeMirror powers the [schema languag
 
 </details>
 
-## License and credits
+## License
+
+TraVis DB is an independent project by [Ilya Levashov](https://github.com/uplay1007). It is not affiliated with or endorsed by Travis CI.
 
 The [TraVis DB license](LICENSE) allows free personal and internal business use. You keep your rights to your own schemas and exports. Modifying, distributing or reselling the editor, or running a hosted copy for others, requires written permission.
 
-Open **Licenses** on the start screen or choose **File → Licenses** in the editor. The page includes the full terms, third-party notices and a downloadable archive of Eclipse component sources. See [Third-party notices](THIRD_PARTY_NOTICES.md) for the source versions and build checks.
-
-TraVis DB is an independent project by [Ilya Levashov](https://github.com/uplay1007). It is not affiliated with or endorsed by Travis CI. [drawDB](https://github.com/drawdb-io/drawdb) was an inspiration for the schema editor.
-
-The theme switch is adapted from work by [Madflows on Uiverse](https://uiverse.io/Madflows/fresh-fireant-15).
+Open **Licenses** on the start screen or choose **File → Licenses** in the editor for the full terms, third-party notices and links to the corresponding source code. See [Third-party notices](THIRD_PARTY_NOTICES.md) for the component versions and build checks.

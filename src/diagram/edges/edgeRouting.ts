@@ -35,11 +35,7 @@ function facingGap(a: TableRect, b: TableRect, sideA: Side, sideB: Side): number
 // Which side of each table an FK edge should connect to — picked purely by
 // distance, like a straight ruler between the two boxes: try every one of
 // the 4×4 side combinations and keep whichever pair of side-midpoints ends
-// up closest together. Inspired by the open-source erd-editor VS Code
-// extension's relationship anchoring (see the roadmap doc) — it ignores
-// which specific column an edge represents when picking a side, same as
-// here; exactly which column an edge is still shows in its hover label, it's
-// just no longer where the dot physically sits.
+// up closest together.
 //
 // A facing pair (right→left, top→bottom) closer than SIDE_GAP_CLEARANCE is
 // disqualified even when it's the shortest distance on paper — the router
@@ -73,8 +69,7 @@ interface EdgeAnchors {
 // that side (evenly, like slats in a blind) instead of bunching them at one
 // point — and orders them by where each edge's OTHER end sits, so parallel
 // lines fan out in the same order they'll eventually run rather than
-// crossing right next to the shared table. Same idea as erd-editor's
-// relationship-overlay sort.
+// crossing right next to the shared table.
 function fanOutSideAnchors(
   edgeEndpoints: Connection[],
   rects: Map<string, TableRect>,
