@@ -12,6 +12,7 @@ interface DialogState {
 
 interface DialogContextValue {
   alert: (title: string, message: string) => Promise<void>
+  previewSQL: (title: string, sql: string) => Promise<boolean>
   confirm: (title: string, message: string) => Promise<boolean>
   prompt: (title: string, message: string, defaultValue?: string) => Promise<string | null>
 }
@@ -28,6 +29,7 @@ export function DialogProvider({ children, lang }: { children: ReactNode; lang: 
   }, [])
 
   const alert = (title: string, message: string) => show('alert', title, message)
+  const previewSQL = (title: string, sql: string) => show('sql', title, sql)
   const confirm = (title: string, message: string) => show('confirm', title, message)
   const prompt = (title: string, message: string, defaultValue?: string) => show('prompt', title, message, defaultValue)
 
@@ -35,7 +37,7 @@ export function DialogProvider({ children, lang }: { children: ReactNode; lang: 
     if (!state) return
     const resolve = state.resolve
     setState(null)
-    if (state.type === 'confirm') resolve(true)
+    if (state.type === 'confirm' || state.type === 'sql') resolve(true)
     else if (state.type === 'prompt') resolve(value ?? '')
     else resolve()
   }
@@ -44,13 +46,13 @@ export function DialogProvider({ children, lang }: { children: ReactNode; lang: 
     if (!state) return
     const resolve = state.resolve
     setState(null)
-    if (state.type === 'confirm') resolve(false)
+    if (state.type === 'confirm' || state.type === 'sql') resolve(false)
     else if (state.type === 'prompt') resolve(null)
     else resolve()
   }
 
   return (
-    <DialogContext.Provider value={{ alert, confirm, prompt }}>
+    <DialogContext.Provider value={{ alert, confirm, prompt, previewSQL }}>
       {children}
       {state && (
         <Dialog

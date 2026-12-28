@@ -168,6 +168,10 @@ Use **Groups** to filter by tag and **Types** to filter by table role. Switch be
 | Prisma (`.prisma`), TypeORM (`.ts`), Django and SQLAlchemy (`.py`) | Yes | — | Table definitions and relationships from model files. |
 | [draw.io](examples/order-tracking.drawio) | — | Yes | An editable overview plus a separate page for each named layout. |
 
+File imports run in a separate worker. You can cancel a slow import without closing your current diagram. TraVis DB imposes no file size limit or import timeout. Above 1,000 tables, 30,000 columns or 10,000 relationships, the editor warns that rendering and layout may slow down. You can still open and export the schema. Available browser memory and storage vary by device. Include referenced tables and columns when importing a subset.
+
+**File → Export → SQL** shows the generated PostgreSQL script before you choose a destination. Review it before running it in a database. The exporter checks column type declarations, including quoted names, schema-qualified types and arrays. If a declaration is unsupported, edit the column before exporting.
+
 **File → Export → draw.io** keeps header colours and includes every column, even for compact layouts. The exporter moves overlapping tables down on the page without changing their saved positions. Here is the **Shipping** page from the example.
 
 ![Shipping page in draw.io with coloured headers for orders, shipments and warehouses](screenshots/drawio-export.png)
@@ -193,7 +197,7 @@ Open a second tab or window for another schema. Each tab autosaves its own draft
 
 **Recent projects**, theme and notation are shared within a browser profile. If another window saves or deletes the same named project, **Save** offers to keep your version as a separate copy.
 
-**Keep a JSON backup** before clearing browser data or switching devices. If you imported SQL, use **Save as JSON** to keep the original script intact. Saving back to a SQL file writes generated DDL.
+**Keep a JSON backup** before clearing browser data or switching devices. **Save** can update an open JSON file. When the browser gives TraVis DB direct access to an SQL or ORM file, **Save** downloads a JSON copy and leaves the input intact. Without a file handle, **Save** stores the project in the browser. Use **Save as JSON** to choose a separate file.
 
 ## Shortcuts
 
@@ -212,7 +216,7 @@ Open a second tab or window for another schema. Each tab autosaves its own draft
 
 ## Run locally
 
-Use Node.js 22 or later with npm. For the feature preview, run `git switch codex/travis-db-features` after `cd travis-db` and before `npm ci`.
+Use Node.js 22 or later with npm.
 
 ```sh
 git clone https://github.com/uplay1007/travis.git travis-db
@@ -221,7 +225,21 @@ npm ci
 npm run dev
 ```
 
-Open the address printed by Vite. Run `node --test scripts/schema.test.mjs` to check the parser, exports and examples. Run `npm run build` to type-check the project and build the static site in `dist/`.
+Open the address printed by Vite. Keep the development server local.
+
+### Checks before merge
+
+Pull requests into `master` must pass **TraVis checks**. The workflow uses Node.js 24 and runs these commands in order.
+
+```sh
+npm ci --ignore-scripts --no-audit
+npm audit --audit-level=high
+npm test
+npm run build -- --base=./
+npm run test:browser
+```
+
+The audit blocks high and critical advisories. Tests cover parsers, validation, exports and the examples in this guide. The build checks TypeScript and license notices. Browser tests use an installed Google Chrome and the production files in `dist/` to check saves, SQL previews and import cancellation. Only builds from `master` can publish GitHub Pages.
 
 <details>
 <summary>How the editor is built</summary>

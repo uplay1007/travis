@@ -1,3 +1,5 @@
+import { largeSchemaStats } from './utils/schemaValidation'
+import { ImportProgress } from './components/shell/ImportProgress'
 import { useRefreshTableHandles } from './diagram/useRefreshTableHandles'
 import { frameDSLTarget } from './diagram/dslNavigation'
 import type { DSLTarget } from './utils/schemaDSL'
@@ -368,6 +370,18 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
     toastTimer.current = setTimeout(() => setToast(null), 3500)
   }, [])
   useEffect(() => () => clearTimeout(toastTimer.current), [])
+  // Opening a large file already prompted the user. Warn on later edits only
+  // when the schema crosses the threshold, not on every keystroke.
+  const largeSchema = useRef<boolean>()
+  useEffect(() => {
+    if (!schema) return
+    const large = !!largeSchemaStats(schema.tables)
+    if (large && largeSchema.current === false) {
+      showToast(lang === 'ru' ? 'Большая схема. Отрисовка и расстановка могут замедлиться.'
+        : 'Large schema. Rendering and automatic layout may be slower.')
+    }
+    largeSchema.current = large
+  }, [schema?.tables, lang, showToast])
   const [pendingDeletions, setPendingDeletions] = useState<PendingDeletion[]>([])
   const pendingDeletionsRef = useRef(pendingDeletions)
   const updatePendingDeletions = useCallback((next: PendingDeletion[]) => {
@@ -1208,13 +1222,7 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
     }
   }, [persistSessionNow])
 
-  // Save = write back to the open file handle if there is one, AND always
-  // mirror into the local saves list (utils/storage.ts) so the project shows
-  // up in the main menu's "Recent projects" on next Exit — regardless of
-  // whether it's a fileless project or one opened from disk. Name comes from
-  // the file's own name when there's a handle (no prompt); otherwise it's
-  // asked once, the first Save of the session, then reused on every later
-  // Save.
+  // Only JSON can round-trip the project. SQL and ORM imports keep their original files.
   const handleSave = useCallback(async () => {
     if (!schema) return
     const schemaOut = serializeSchema(schema)
@@ -1222,17 +1230,11 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
     let name = saved?.name
 
     if (fileHandle) {
-      const extension = fileHandle.name.split('.').pop()?.toLowerCase()
-      const isSql  = extension === 'sql'
-      const isJson = extension === 'json'
-      if (!isSql && !isJson) {
+      if (!fileHandle.name.toLowerCase().endsWith('.json')) {
         downloadJSON(schemaOut, masterPositionsRef.current)
-        dialog.alert(
-          lang === 'ru' ? 'Формат файла' : 'File format',
-          lang === 'ru'
-            ? `Файл "${fileHandle.name}" нельзя перезаписать (формат не поддерживает экспорт). Схема скачана как JSON.`
-            : `"${fileHandle.name}" cannot be overwritten (export not supported for this format). Schema downloaded as JSON.`
-        )
+        await dialog.alert(lang === 'ru' ? 'Копия JSON' : 'JSON copy', lang === 'ru'
+          ? 'Схема скачана в формате JSON. Исходный файл не изменён.'
+          : 'Downloaded a JSON copy. The original file is unchanged.')
         return
       }
       try {
@@ -1242,7 +1244,7 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
               'The file changed in another window or app. Use Save as to keep your edits in a separate file.')
           return
         }
-        const content = isSql ? exportSQL(schemaOut) : JSON.stringify(schemaToStructured(schemaOut, masterPositionsRef.current), null, 2)
+        const content = JSON.stringify(schemaToStructured(schemaOut, masterPositionsRef.current), null, 2)
         await writeToHandle(fileHandle, content)
         fileModified.current = (await fileHandle.getFile()).lastModified
       } catch (e) {
@@ -1303,7 +1305,21 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
     setExporting(true)
 
     try {
-      // Open the picker while the browser still has the export click's activation.
+      const schemaOut = serializeSchema(schema)
+      const positions = masterPositionsRef.current
+      let content: string
+      if (format === 'sql') {
+        try {
+          content = exportSQL(schemaOut)
+        } catch (error) {
+          await dialog.alert(title, error instanceof Error ? error.message : t.fileReadError)
+          return
+        }
+        if (!await dialog.previewSQL(lang === 'ru' ? 'Предпросмотр SQL' : 'SQL preview', content)) return
+      } else {
+        content = format === 'json' ? JSON.stringify(schemaToStructured(schemaOut, positions), null, 2)
+          : getDrawioContent(schemaOut, positions)
+      }
       const handle = await pickSaveFile(format, mimeType, label, suggestedName)
       if (handle === null) return
 
@@ -1323,22 +1339,13 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
         return
       }
 
-      const schemaOut = serializeSchema(schema)
-      const positions = masterPositionsRef.current
-      let content: string
-      switch (format) {
-        case 'json':
-          content = JSON.stringify(schemaToStructured(schemaOut, positions), null, 2)
-          break
-        case 'sql':
-          content = exportSQL(schemaOut)
-          break
-        case 'drawio':
-          content = getDrawioContent(schemaOut, positions)
-          break
-      }
-
       if (handle) {
+        if (format === 'sql' && fileHandle && await handle.isSameEntry(fileHandle)) {
+          await dialog.alert(title, lang === 'ru'
+            ? 'Выбери другое имя для экспорта. Исходный файл может содержать дополнительные данные.'
+            : 'Choose a different export file. The original script may contain additional data.')
+          return
+        }
         await writeToHandle(handle, content)
         if (saveAs) {
           const name = handle.name.replace(/\.json$/i, '')
@@ -1359,7 +1366,7 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
     } finally {
       setExporting(false)
     }
-  }, [schema, exporting, lang, t, serializeSchema, dialog, persistSession])
+  }, [schema, exporting, lang, t, serializeSchema, dialog, persistSession, fileHandle])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -1554,6 +1561,7 @@ function AppContent({ lang, setLang, theme, onThemeToggle, initialProject, onPro
 
   return (
     <div className={appStyles.root}>
+      {schemaFile.isOpening && <ImportProgress lang={lang} cancel={schemaFile.cancel} />}
       {/* Top bar */}
       <div className={appStyles.topbar}>
         <div className={appStyles.topbarBrand}>

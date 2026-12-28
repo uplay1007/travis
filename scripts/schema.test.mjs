@@ -17,6 +17,9 @@ const { exportDrawio } = await vite.ssrLoadModule('/src/utils/drawioExport.ts')
 const { tableAccent } = await vite.ssrLoadModule('/src/utils/colors.ts')
 const { demoSchemas, openDemoSchema } = await vite.ssrLoadModule('/src/utils/demoSchemas.ts')
 
+const { parseSchema, detectParser } = await vite.ssrLoadModule('/src/utils/parsers/index.ts')
+const { WARNING_THRESHOLDS, largeSchemaStats, validateSchema } = await vite.ssrLoadModule('/src/utils/schemaValidation.ts')
+
 const example = `Table orders {
   customer_id integer
 }
@@ -148,4 +151,114 @@ test('the example project round-trips through JSON and matches its draw.io expor
   }))
   const diagram = readFileSync('examples/order-tracking.drawio', 'utf8')
   assert.ok(exportDrawio(pages) === diagram, 'Regenerate the draw.io example from order-tracking.json')
+})
+
+const project = () => JSON.parse(readFileSync('examples/order-tracking.json', 'utf8'))
+const asJSON = data => parseSchema(JSON.stringify(data), 'json')
+
+test('each supported file format reaches schema validation', () => {
+  const sources = [
+    ['test.sql', 'CREATE TABLE items (id integer PRIMARY KEY);'],
+    ['test.prisma', 'model items {\n id Int @id\n}'],
+    ['test.ts', '@Entity()\nexport class items {\n @Column()\n id: number;\n}'],
+    ['test.py', 'from django.db import models\nclass items(models.Model):\n    id = models.IntegerField(primary_key=True)\n'],
+    ['test.py', 'from sqlalchemy import Column\nclass items(Base):\n    id = Column(Integer, primary_key=True)\n'],
+  ]
+  for (const [file, text] of sources) {
+    const format = detectParser(file, text)
+    const result = parseSchema(text, format)
+    assert.equal(result.tables[0].columns[0].name, 'id', format)
+    assert.throws(() => parseSchema(text + '\n' + text, format), /Duplicate table/, format)
+  }
+  assert.equal(asJSON(project()).tables.length, 6)
+  assert.throws(() => detectParser('file.pdf'), /Supported formats/)
+})
+
+test('large schemas remain valid and exportable above each performance threshold', () => {
+  const limits = WARNING_THRESHOLDS
+  const tables = Array.from({ length: limits.tables }, (_, i) => ({ name: 't' + i, columns: [] }))
+  assert.equal(largeSchemaStats(tables), undefined)
+  tables.push({ name: 'extra', columns: [] })
+  assert.equal(largeSchemaStats(tables).tables, limits.tables + 1)
+  assert.equal(asJSON(schemaToStructured({ tables })).tables.length, tables.length)
+  assert.match(exportSQL({ tables }), /CREATE TABLE "extra"/)
+  assert.deepEqual(dslToSchema(schemaToDSL({ tables }, {})).diagnostics, [])
+
+  const columns = Array.from({ length: limits.columns }, (_, i) => ({ name: 'c' + i, type: 'int' }))
+  const schema = { tables: [{ name: 'items', columns }] }
+  assert.equal(largeSchemaStats(schema.tables), undefined)
+  columns.push({ name: 'last', type: 'int' })
+  validateSchema(schema)
+  assert.equal(largeSchemaStats(schema.tables).columns, limits.columns + 1)
+  columns.length = limits.relations + 2
+  for (const c of columns.slice(2)) c.foreignKey = { table: 'items', column: 'c0' }
+  assert.equal(largeSchemaStats(schema.tables), undefined)
+  columns[1].foreignKey = { table: 'items', column: 'c0' }
+  validateSchema(schema)
+  assert.equal(largeSchemaStats(schema.tables).relations, limits.relations + 1)
+})
+
+test('structured JSON rejects invalid flags, roles, positions, colours and groups', () => {
+  for (const change of [
+    p => { p.Tables[0].columns[0].pk = 'false' },
+    p => { p.Tables[0].columns[0].type = 13 },
+    p => { p.Tables[0].color = 'blue' },
+    p => { p.Tables[0].type = 'unknown' },
+    p => { p.Tables[0].columns.push(p.Tables[0].columns[0]) },
+    p => { p.Layouts[0].parameters.view = 'invalid' },
+    p => { p.Layouts[0].positions.customers.x = '42' },
+    p => { p.Layouts[0].parameters.locked = 'yes' },
+    p => { p.Groups[0].tables = ['absent'] },
+    p => { p.IgnoredWarnings = [4] },
+  ]) {
+    const p = project()
+    change(p)
+    assert.throws(() => asJSON(p), Error, String(change))
+  }
+})
+
+test('both JSON formats check foreign key endpoints and duplicate sources', () => {
+  const p = project()
+  const original = asJSON(p)
+  assert.equal(asJSON(original).tables.length, 6)
+  original.tables[1].columns[1].foreignKey.column = 'absent'
+  assert.throws(() => asJSON(original), /Unknown target/)
+  p.Relations.push(p.Relations[0])
+  assert.throws(() => asJSON(p), /Duplicate relationship/)
+  p.Relations = ['orders.unknown *--1 customers.id']
+  assert.throws(() => asJSON(p), /Unknown source/)
+  p.Relations = ['orders.customer_id *--1 customers.unknown']
+  assert.throws(() => asJSON(p), /Unknown target/)
+})
+
+test('SQL export preserves PostgreSQL types and rejects invalid type declarations and tags', () => {
+  const schema = valid(example).schema
+  const col = schema.tables[0].columns[0]
+  for (const type of ['numeric(12, 2)', 'double precision', 'timestamp(3) with time zone', 'uuid[]', 'inventory.status', '"Sales"."Order State"[]']) {
+    col.type = type
+    assert.ok(exportSQL(schema).includes(type.includes('"') ? type : type.toUpperCase()))
+  }
+  for (const type of ['varchar(unlimited)', 'integer,', 'decimal(4,2) extra']) {
+    col.type = type
+    assert.throws(() => exportSQL(schema), /Unsupported SQL type/)
+  }
+  col.type = 'int'
+  schema.tables[0].tags = ['two\nlines']
+  assert.throws(() => exportSQL(schema), /tags/)
+})
+
+test('all built-in schemas pass validation and SQL export', () => {
+  for (const demo of demoSchemas) {
+    const { schema, positions } = openDemoSchema(demo, 'en')
+    const restored = asJSON(schemaToStructured(schema, positions))
+    assert.match(exportSQL(restored), /CREATE TABLE/)
+  }
+})
+
+test('draw.io escapes XML and HTML for labels and page names', () => {
+  const tables = [{ name: 'A & B', columns: [{ name: 'A < B', type: 'int' }] }]
+  const xml = exportDrawio([{ name: 'A & B', tables, positions: {} }])
+  assert.match(xml, /name="A &amp; B"/)
+  assert.match(xml, /A &amp;amp; B/)
+  assert.match(xml, /A &amp;lt; B/)
 })

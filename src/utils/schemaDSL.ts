@@ -1,3 +1,4 @@
+import { validateSchema, checkPositions } from './schemaValidation'
 import { checkRelation, formatRelation, parseRelation, type RelationWarning } from './relationChecks'
 import { inferEnds } from './cardinality'
 import type { Schema, Table, Column, Layout } from '../types/schema'
@@ -446,5 +447,13 @@ export function dslToSchema(text: string, prevSchema?: Schema): DSLResult {
   if (layouts.length) schema.layouts = layouts
   const ignored = prevSchema?.ignoredWarnings?.filter(key => warnings.some(w => w.key === key))
   if (ignored?.length) schema.ignoredWarnings = ignored
+  if (!diagnostics.length) {
+    try {
+      validateSchema(schema)
+      if (masterPositions) checkPositions(masterPositions, new Set(byName.keys()))
+    } catch (error) {
+      diagnostics.push({ line: 1, message: error instanceof Error ? error.message : 'Invalid schema' })
+    }
+  }
   return { schema, diagnostics, masterPositions, updatedRelations, warnings, navigation }
 }

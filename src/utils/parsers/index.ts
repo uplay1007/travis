@@ -1,3 +1,4 @@
+import { validateSchema } from '../schemaValidation'
 import type { Schema } from '../../types/schema'
 import { parseJSON } from './json'
 import { parsePrisma } from './prisma'
@@ -23,12 +24,7 @@ export function detectParser(filename: string, content?: string): ParserType {
 }
 
 export function parseSchema(text: string, type: ParserType): Schema {
-  switch (type) {
-    case 'json': return parseJSON(text)
-    case 'prisma': return parsePrisma(text)
-    case 'sql': return parseSQL(text)
-    case 'typeorm': return parseTypeORM(text)
-    case 'django': return parseDjango(text)
-    case 'sqlalchemy': return parseSQLAlchemy(text)
-  }
+  if (type === 'json') return parseJSON(text)
+  const parsers = { prisma: parsePrisma, sql: parseSQL, typeorm: parseTypeORM, django: parseDjango, sqlalchemy: parseSQLAlchemy }
+  return validateSchema(parsers[type](text))
 }
