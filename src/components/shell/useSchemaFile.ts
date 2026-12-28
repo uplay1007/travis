@@ -1,5 +1,6 @@
-import { useRef, useState } from 'react'
-import { detectParser, parseSchema, schemaFileExtensions } from '../../utils/parsers'
+import { importSchema } from '../../utils/importSchema'
+import { useEffect, useRef, useState } from 'react'
+import { schemaFileExtensions } from '../../utils/parsers'
 import { openFilePicker, supportsFileSystemAccess } from '../../utils/fileAccess'
 import { T, type Lang } from '../../i18n'
 import type { Schema } from '../../types/schema'
@@ -20,21 +21,29 @@ export function useSchemaFile(lang: Lang, onOpen: (result: OpenResult) => void |
   const [error, setError] = useState('')
   const [isOpening, setIsOpening] = useState(false)
 
+  const pending = useRef<AbortController | null>(null)
+  const cancel = () => pending.current?.abort()
+  useEffect(() => () => pending.current?.abort(), [])
+
   const openSchema = async (file?: File, handleRequest?: Promise<FileSystemFileHandle | null>) => {
+    if (pending.current) return
+    const request = new AbortController()
+    pending.current = request
     setError('')
     setIsOpening(true)
     try {
       const handle = await handleRequest
       if (!file) file = await handle?.getFile()
-      if (!file) return
-      const content = await file.text()
-      const type = detectParser(file.name, content)
-      const schema = parseSchema(content, type)
+      if (!file || request.signal.aborted) return
+      const { schema, type } = await importSchema(file, request.signal)
+      if (request.signal.aborted) return
+      setIsOpening(false)
       if (!schema.tables.length && type !== 'json') throw new Error(t.noTablesFound)
       await onOpen({ schema, fileHandle: handle ?? undefined, fileModified: file.lastModified })
     } catch (error) {
-      setError(error instanceof Error ? error.message : t.fileReadError)
+      if (!request.signal.aborted) setError(error instanceof Error ? error.message : t.fileReadError)
     } finally {
+      pending.current = null
       setIsOpening(false)
     }
   }
@@ -53,5 +62,5 @@ export function useSchemaFile(lang: Lang, onOpen: (result: OpenResult) => void |
     fileInput.current?.click()
   }
 
-  return { fileInput, error, isOpening, openSchema, pickSchemaFile }
+  return { fileInput, error, isOpening, cancel, openSchema, pickSchemaFile }
 }

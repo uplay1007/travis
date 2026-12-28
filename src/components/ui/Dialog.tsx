@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import styles from './Dialog.module.css'
 
-export type DialogType = 'alert' | 'confirm' | 'prompt'
+export type DialogType = 'alert' | 'confirm' | 'prompt' | 'sql'
 
 interface DialogProps {
   type: DialogType
@@ -15,6 +15,12 @@ interface DialogProps {
 
 export function Dialog({ type, title, message, defaultValue = '', onConfirm, onCancel, lang }: DialogProps) {
   const [value, setValue] = useState(defaultValue)
+  const preview = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const el = preview.current
+    if (el) el.showModal()
+    return () => el?.close()
+  }, [type])
   const inputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -27,6 +33,17 @@ export function Dialog({ type, title, message, defaultValue = '', onConfirm, onC
   const handleConfirm = () => {
     onConfirm(type === 'prompt' ? value : undefined)
   }
+
+  if (type === 'sql') return (
+    <dialog ref={preview} className={styles.sql} onCancel={onCancel} aria-labelledby="preview-title">
+      <h3 id="preview-title" className={styles.headerTitle}>{title}</h3>
+      <pre tabIndex={0}>{message}</pre>
+      <div className={styles.footer}>
+        <button autoFocus onClick={onCancel} className={styles.cancelBtn}>{lang === 'ru' ? 'Отмена' : 'Cancel'}</button>
+        <button onClick={handleConfirm} className={styles.confirmBtn}>{lang === 'ru' ? 'Экспорт SQL' : 'Export SQL'}</button>
+      </div>
+    </dialog>
+  )
 
   return (
     <div className={styles.overlay}>

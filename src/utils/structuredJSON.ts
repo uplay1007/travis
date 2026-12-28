@@ -1,3 +1,4 @@
+import { check, checkColor, checkComment, checkCount, checkFlags, isName, isRecord, validateSchema } from './schemaValidation'
 import { storedRelation, parseRelation, currentIgnores } from './relationChecks'
 import type { Schema, Table, Column, Layout, TableType, ViewMode } from '../types/schema'
 import { tagColor } from './colors'
@@ -114,10 +115,25 @@ export function schemaToStructured(schema: Schema, masterPositions: Record<strin
 export function structuredToSchema(raw: StructuredSchema): Schema {
   if (!Array.isArray(raw.Tables)) throw new Error('Expected a "Tables" array')
 
+  checkCount('tables', raw.Tables.length)
+  for (const list of [raw.Relations, raw.Groups, raw.Layouts, raw.IgnoredWarnings]) {
+    check(list === undefined || Array.isArray(list), 'Expected JSON lists for relations, groups, layouts and warnings')
+  }
+  checkCount('relations', raw.Relations?.length ?? 0)
+  let columnCount = 0
   const tables: Table[] = raw.Tables.map(t => {
+    check(t && typeof t === 'object', 'Invalid table')
+    checkComment(t.comment)
+    checkColor(t.color)
     if (typeof t.name !== 'string' || !t.name) throw new Error('Table missing name')
     if (!Array.isArray(t.columns)) throw new Error(`Table "${t.name}" missing columns array`)
+    columnCount += t.columns.length
+    checkCount('columns', columnCount)
     const columns: Column[] = t.columns.map(c => {
+      check(c && typeof c === 'object', 'Invalid column')
+      checkFlags(c.pk, c.unique, c.nullable)
+      checkComment(c.comment)
+      check(c.type === undefined || isName(c.type), 'Invalid column type')
       if (typeof c.name !== 'string' || !c.name) throw new Error(`Column in "${t.name}" missing name`)
       const col: Column = { name: c.name, type: c.type || 'varchar', nullable: c.nullable ?? false }
       if (c.pk) col.primaryKey = true
@@ -127,34 +143,46 @@ export function structuredToSchema(raw: StructuredSchema): Schema {
     })
     const table: Table = { name: t.name, columns, tags: [] }
     if (typeof t.comment === 'string' && t.comment.trim()) table.comment = t.comment
-    if (t.type) table.type = t.type
+    if (t.type !== undefined) table.type = t.type
     if (t.color) table.color = t.color
     return table
   })
 
   const byName = new Map(tables.map(t => [t.name, t]))
 
+  const lookup = new Map(tables.map(t => [t.name, new Map(t.columns.map(c => [c.name, c]))]))
   for (const rel of (raw.Relations ?? [])) {
+    check(typeof rel === 'string', 'Expected a relationship string')
     const parsed = parseRelation(rel)
     if (!parsed || parsed.ends === null) throw new Error('Invalid relation: ' + rel)
     const { sT, sC, tT, tC, ends, reversed } = parsed
-    const col = byName.get(sT)?.columns.find(c => c.name === sC)
-    if (col) col.foreignKey = { table: tT, column: tC, ...(ends && { ends }), ...(reversed && { reversed }) }
+    const col = lookup.get(sT)?.get(sC)
+    check(col, `Unknown source: ${sT}.${sC}`)
+    check(!col.foreignKey, `Duplicate relationship: ${sT}.${sC}`)
+    col.foreignKey = { table: tT, column: tC, ...(ends && { ends }), ...(reversed && { reversed }) }
   }
 
   for (const g of (raw.Groups ?? [])) {
-    if (!g.tag) continue
+    check(g && isName(g.tag) && Array.isArray(g.tables), 'Invalid group')
+    checkColor(g.color)
     for (const tblName of (g.tables ?? [])) {
       const t = byName.get(tblName)
-      if (t && !t.tags!.includes(g.tag)) t.tags!.push(g.tag)
+      check(t, 'Unknown table in group')
+      if (!t.tags!.includes(g.tag)) t.tags!.push(g.tag)
     }
   }
 
+  for (const l of raw.Layouts ?? []) {
+    check(l && isName(l.name) && isRecord(l.positions), 'Invalid layout')
+    check(l.parameters === undefined || isRecord(l.parameters), 'Invalid layout parameters')
+    checkFlags(l.parameters?.locked)
+    checkComment(l.comment)
+  }
   const layouts: Layout[] = (raw.Layouts ?? []).map(l => ({
     id: crypto.randomUUID(),
-    name: l.name || 'Layout',
-    tables: Object.keys(l.positions ?? {}),
-    positions: l.positions ?? {},
+    name: l.name,
+    tables: Object.keys(l.positions),
+    positions: l.positions,
     viewMode: l.parameters?.view,
     ...(typeof l.comment === 'string' && l.comment.trim() ? { comment: l.comment } : {}),
     ...(l.parameters?.locked ? { locked: true } : {}),
@@ -162,6 +190,8 @@ export function structuredToSchema(raw: StructuredSchema): Schema {
 
   const schema: Schema = { tables }
   if (layouts.length) schema.layouts = layouts
-  if (Array.isArray(raw.IgnoredWarnings)) schema.ignoredWarnings = currentIgnores({ tables, ignoredWarnings: raw.IgnoredWarnings })
+  if (raw.IgnoredWarnings) schema.ignoredWarnings = raw.IgnoredWarnings
+  validateSchema(schema)
+  if (schema.ignoredWarnings) schema.ignoredWarnings = currentIgnores(schema)
   return schema
 }

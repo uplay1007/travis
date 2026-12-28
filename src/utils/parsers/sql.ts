@@ -1,3 +1,4 @@
+import { validateSchema } from '../schemaValidation'
 import type { Schema, Table, Column } from '../../types/schema'
 import { quoteIdentifier, readIdentifier } from '../identifiers'
 import { isForeignKeyTarget } from '../foreignKeys'
@@ -163,16 +164,36 @@ const PG_TYPE_MAP: Record<string, string> = {
 }
 const KEEP_PARAMS = new Set(['numeric', 'varchar', 'char'])
 
-function pgType(raw: string): string {
-  const m = /^([A-Za-z_]+)\s*(\(.*\))?$/.exec(raw.trim())
-  if (!m) return raw.toUpperCase()
-  const base = m[1].toLowerCase()
-  const mapped = PG_TYPE_MAP[base]
-  if (!mapped) return raw.toUpperCase()                       // already valid / custom
-  return (KEEP_PARAMS.has(mapped) ? mapped + (m[2] ?? '') : mapped).toUpperCase()
+// Render a type declaration, never an arbitrary SQL fragment. Keep quoted
+// user-defined names case-sensitive, including schema-qualified enum types.
+const typeName = /(?:[a-z_][a-z0-9_$]*|"(?:[^"\x00-\x1f]|"")+")/i.source
+const qualifiedType = new RegExp('^' + typeName + '(?:\\.' + typeName + ')?$', 'i')
+const compoundType = /^(?:double precision|(?:national )?(?:character|char)(?: varying)?|bit varying)$/i
+
+function pgType(raw: string, location: string): string {
+  const type = raw.trim()
+  const array = type.match(/(?:\[\d*\])+$/)?.[0] ?? ''
+  const scalar = type.slice(0, type.length - array.length).trim()
+  if (/^(?:time|timestamp)(?:\(\d+\))? (?:with|without) time zone$/i.test(scalar)) {
+    return scalar.toUpperCase() + array
+  }
+  // MySQL enum and set values are not copied into PostgreSQL output.
+  if (/^(?:enum|set)\s*\(/i.test(scalar)) return 'TEXT' + array
+  const params = scalar.match(/\(\s*\d+\s*(?:,\s*-?\d+\s*)?\)$/)?.[0] ?? ''
+  const name = scalar.slice(0, scalar.length - params.length).trim()
+  if (!qualifiedType.test(name) && !compoundType.test(name)) {
+    throw new Error('Unsupported SQL type for ' + location + '. Check the column type before export.')
+  }
+  const base = name.toLowerCase()
+  if (Object.prototype.hasOwnProperty.call(PG_TYPE_MAP, base)) {
+    const mapped = PG_TYPE_MAP[base]
+    return mapped.toUpperCase() + (KEEP_PARAMS.has(mapped) ? params : '') + array
+  }
+  return (name.includes('"') ? name : name.toUpperCase()) + params + array
 }
 
 export function exportSQL(schema: Schema): string {
+  validateSchema({ tables: schema.tables })
   const blocks: string[] = []
 
   for (const table of schema.tables) {
@@ -183,7 +204,7 @@ export function exportSQL(schema: Schema): string {
 
     const colLines: string[] = []
     for (const col of table.columns) {
-      let line = `  ${quoteIdentifier(col.name)} ${pgType(col.type)}`
+      let line = `  ${quoteIdentifier(col.name)} ${pgType(col.type, table.name + '.' + col.name)}`
       if (!col.nullable) line += ' NOT NULL'
       if (col.unique && (!col.primaryKey || table.columns.some(c => c !== col && c.primaryKey))) line += ' UNIQUE'
       if (col.primaryKey && !table.columns.some(c => c !== col && c.primaryKey)) {

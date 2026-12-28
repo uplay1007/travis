@@ -145,3 +145,32 @@
 .confirmBtn:active {
   transform: scale(0.95);
 }
+
+.progress {
+  color: var(--text-on-surface);
+  background: var(--bg-card);
+  border: 1px solid rgba(var(--overlay-rgb), 0.1);
+  border-radius: 12px;
+  padding: 18px 22px;
+}
+.progress[open] { display: flex; align-items: center; gap: 20px; }
+.progress::backdrop { background: rgb(0 0 0 / 50%); }
+
+.sql {
+  padding: 0;
+  width: min(90vw, 780px);
+  color: var(--text-on-surface);
+  background: var(--bg-card);
+  border: 1px solid rgba(var(--overlay-rgb), 0.1);
+  border-radius: 16px;
+}
+.sql::backdrop { background: rgb(0 0 0 / 60%); }
+.sql h3 { padding: 18px 24px; }
+.sql pre {
+  margin: 0;
+  padding: 16px 24px;
+  max-height: 55dvh;
+  overflow: auto;
+  background: var(--bg-input);
+  font: 14px/1.6 ui-monospace, monospace;
+}

@@ -1,3 +1,4 @@
+import { ImportProgress } from './ImportProgress'
 import { useState, useEffect } from 'react'
 import { schemaFileExtensions } from '../../utils/parsers'
 import { getHandleFromDrop } from '../../utils/fileAccess'
@@ -25,7 +26,7 @@ function fmtDate(iso: string, lang: Lang) {
 
 export function UploadZone({ lang, theme, onThemeToggle, onOpen }: Props) {
   const t = T[lang]
-  const { fileInput, error, isOpening, openSchema, pickSchemaFile } = useSchemaFile(lang, onOpen)
+  const { fileInput, error, isOpening, cancel, openSchema, pickSchemaFile } = useSchemaFile(lang, onOpen)
   const [dragging, setDragging] = useState(false)
   const [saves, setSaves] = useState<SavedDB[]>(getSaves)
   const [drafts, setDrafts] = useState<Awaited<ReturnType<typeof getDrafts>>>([])
@@ -136,6 +137,7 @@ export function UploadZone({ lang, theme, onThemeToggle, onOpen }: Props) {
           />
         </div>
 
+        {isOpening && <ImportProgress lang={lang} cancel={cancel} />}
         {error && <p className={styles.error} role="alert">{error}</p>}
 
         <section className={styles.demos} aria-labelledby="demo-schemas">

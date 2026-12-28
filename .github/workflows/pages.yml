@@ -32,6 +32,7 @@ jobs:
       - run: npm test
       - name: Type-check, verify licenses and build
         run: npm run build -- --base=./
+      - run: npm run test:browser
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5
         if: github.ref == 'refs/heads/master'
         with:
