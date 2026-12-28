@@ -7,7 +7,17 @@ function text(path) {
   return content
 }
 
-const sourceZip = 'licenses/elkjs-0.11.1-sources.zip'
+const distributorSource = 'https://raw.githubusercontent.com/uplay1007/travis/a2dcb7e54a03f49d0ae6be7efaef9c92b6b723bc/public/licenses/elkjs-0.11.1-sources.zip'
+const maven = 'https://repo.maven.apache.org/maven2'
+const eclipseSources = [
+  ['elkjs 0.11.1', 'EPL-2.0', 'https://github.com/kieler/elkjs/tree/0.11.1'],
+  ['Eclipse Layout Kernel c831ba4', 'EPL-2.0', 'https://github.com/eclipse-elk/elk/tree/c831ba4613dfd6b0055851193956560351d2f907'],
+  ['Xtext Xbase 2.36.0', 'EPL-2.0', maven + '/org/eclipse/xtext/org.eclipse.xtext.xbase.lib/2.36.0/org.eclipse.xtext.xbase.lib-2.36.0-sources.jar'],
+  ['Xtend 2.36.0', 'EPL-2.0', maven + '/org/eclipse/xtend/org.eclipse.xtend.lib/2.36.0/org.eclipse.xtend.lib-2.36.0-sources.jar'],
+  ['EMF GWT Common 2.12.4', 'EPL-1.0', maven + '/com/genmymodel/emf/gwt/emf-common/2.12.4/emf-common-2.12.4-sources.jar'],
+  ['EMF GWT Ecore 2.12.4', 'EPL-1.0', maven + '/com/genmymodel/emf/gwt/emf-ecore/2.12.4/emf-ecore-2.12.4-sources.jar'],
+]
+
 const dagreFile = 'dagre.esm.js.LEGAL.txt'
 const buildTools = new Set(['node_modules/vite', 'node_modules/rollup', 'node_modules/tailwindcss'])
 const escape = s => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
@@ -70,17 +80,22 @@ function licenseAssets(headers) {
   add('Inter 4.1 · SIL OFL 1.1', text('public/fonts/Inter-OFL.txt'))
 
   const own = text('LICENSE')
-  const sources = `Source code for elkjs 0.11.1, Eclipse Layout Kernel, Xtext and Xtend 2.36.0
-is available under EPL-2.0. EMF GWT 2.12.4 sources are available under EPL-1.0.
-Download ${sourceZip} next to this file.
-The archive includes the upstream licenses and source locations.
-TraVis DB bundles and minifies the published JS without patching the library.`
+  const availability = 'The TraVis DB distributor provides the corresponding Eclipse sources under the licenses listed below.'
+  const sources = [
+    availability,
+    'Distributor copy with build notes (ZIP): ' + distributorSource,
+    ...eclipseSources.map(([name, license, url]) => name + ' · ' + license + '\n' + url),
+  ].join('\n\n')
   const sections = [...groups].map(([body, names]) => ({
     title: names.join('\n'), body,
   }))
   const notices = [sources, ...sections.map(({ title, body }) => title + '\n\n' + body)].join('\n\n--------------------\n\n')
   const page = text('licenses/page.html')
-    .replace('{{sourceZip}}', sourceZip)
+    .replace('{{availability}}', availability)
+    .replace('{{distributorSource}}', distributorSource)
+    .replace('{{sourceLinks}}', () => eclipseSources.map(([name, license, url]) =>
+      `<li><a href="${url}">${escape(name)}${url.endsWith('.jar') ? ' (JAR)' : ''}</a> <span>${license}</span></li>`
+    ).join('\n'))
     .replace('{{terms}}', () => escape(own))
     .replace('{{notices}}', () => sections.map(({ title, body }) =>
       `<details><summary>${escape(title)}</summary><pre>${escape(body)}</pre></details>`
@@ -97,7 +112,6 @@ TraVis DB bundles and minifies the published JS without patching the library.`
 export function licenses() {
   const elk = 'node_modules/elkjs/lib/elk.bundled.js'
   checkFile(elk, '20dd2114d683ce758b3ce19bcc56e28a504a617b0d280f760407c37314631d0e')
-  checkFile(`public/${sourceZip}`, '2db0b34cc76c4ae5b048eb48fba654e6a2aecde10c020ab22215b24c4ab1350a')
   const headers = text(elk).match(/\/\*+\n \* Copyright \(c\) \d+ Kiel University.*?\*\//gs)
   if (headers?.length !== 2) throw new Error('Review the upstream elkjs headers')
   const assets = licenseAssets(headers.join('\n'))
